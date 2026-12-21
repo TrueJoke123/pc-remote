@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <!-- Защита от внедрения чужого кода: скрипты только свои, сеть только https -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Мой ПК</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <!-- 1. Телефон ещё не привязан -->
+  <section id="scr-welcome" class="screen" hidden>
+    <h1>Мой ПК</h1>
+    <p>Телефон ещё не привязан к компьютеру.</p>
+    <ol>
+      <li>На компьютере запустите <b>python agent.py pair</b>.</li>
+      <li>Наведите камеру телефона на QR-код и откройте ссылку.</li>
+    </ol>
+    <details>
+      <summary>Нет камеры? Вставить ссылку вручную</summary>
+      <textarea id="manual-link" rows="4" placeholder="https://…#k=…"></textarea>
+      <button id="btn-manual" class="wide">Привязать</button>
+    </details>
+  </section>
+
+  <!-- 2. Придумать PIN -->
+  <section id="scr-setpin" class="screen" hidden>
+    <h1>Новый компьютер</h1>
+    <p>Компьютер: <b id="new-pc-name"></b></p>
+    <p>Придумайте PIN-код (от 4 до 12 цифр). Он защищает ключ на телефоне: без него никто не сможет управлять компьютером, даже взяв ваш телефон.</p>
+    <input id="pin1" type="password" inputmode="numeric" autocomplete="new-password" placeholder="PIN-код">
+    <input id="pin2" type="password" inputmode="numeric" autocomplete="new-password" placeholder="Ещё раз">
+    <button id="btn-setpin" class="wide">Сохранить</button>
+    <p id="setpin-err" class="err"></p>
+  </section>
+
+  <!-- 3. Ввести PIN -->
+  <section id="scr-unlock" class="screen" hidden>
+    <h1 id="unlock-title">Мой ПК</h1>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="PIN-код">
+    <button id="btn-unlock" class="wide">Открыть</button>
+    <p id="unlock-err" class="err"></p>
+    <button id="btn-forget2" class="link">Отвязать компьютер</button>
+  </section>
+
+  <!-- 4. Пульт -->
+  <section id="scr-main" class="screen" hidden>
+    <header>
+      <span id="dot" class="dot"></span>
+      <h1 id="pc-name">Мой ПК</h1>
+      <button id="btn-lockapp" class="icon" title="Закрыть пульт">🔑</button>
+    </header>
+
+    <div id="status" class="card">
+      <div id="status-line">Проверяю связь…</div>
+      <div id="status-info" class="muted"></div>
+    </div>
+
+    <div class="grid">
+      <button data-cmd="lock">🔒<span>Заблокировать</span></button>
+      <button data-cmd="screen_off">🖥️<span>Погасить экран</span></button>
+      <button data-cmd="ping">📡<span>Состояние</span></button>
+
+      <button data-cmd="vol_down">🔉<span>Тише</span></button>
+      <button data-cmd="mute">🔇<span>Звук вкл/выкл</span></button>
+      <button data-cmd="vol_up">🔊<span>Громче</span></button>
+
+      <button data-cmd="media_prev">⏮️<span>Назад</span></button>
+      <button data-cmd="media_play">⏯️<span>Пауза</span></button>
+      <button data-cmd="media_next">⏭️<span>Вперёд</span></button>
+
+      <button data-cmd="sleep" class="danger">😴<span>Сон</span></button>
+      <button data-cmd="restart" class="danger">🔄<span>Перезагрузить</span></button>
+      <button data-cmd="shutdown" class="danger">⏻<span>Выключить</span></button>
+    </div>
+    <button data-cmd="cancel" class="wide secondary">✖ Отменить выключение</button>
+
+    <button id="btn-forget" class="link">Отвязать компьютер</button>
+  </section>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
