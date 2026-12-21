@@ -73,6 +73,78 @@ $("btn-manual").onclick = () => {
   beginPair(p);
 };
 
+// ------------------------------------------------------------------ сканер QR-кода
+
+let scanStream = null;
+let scanTimer = 0;
+
+function loadJsQR() {
+  if (window.jsQR) return Promise.resolve();
+  return new Promise((ok, fail) => {
+    const sc = document.createElement("script");
+    sc.src = "jsqr.js";
+    sc.onload = ok;
+    sc.onerror = fail;
+    document.head.appendChild(sc);
+  });
+}
+
+function stopScan() {
+  clearInterval(scanTimer);
+  if (scanStream) scanStream.getTracks().forEach((t) => t.stop());
+  scanStream = null;
+  $("scanner").hidden = true;
+}
+
+async function startScan() {
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+  } catch {
+    toast("Нет доступа к камере. Разрешите камеру для приложения.", "bad");
+    return;
+  }
+  const video = $("scan-video");
+  video.srcObject = scanStream;
+  $("scanner").hidden = false;
+  await video.play().catch(() => {});
+  const detector = "BarcodeDetector" in window ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
+  if (!detector) await loadJsQR().catch(() => {});
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  let busyFrame = false;
+  scanTimer = setInterval(async () => {
+    if (busyFrame || !video.videoWidth) return;
+    busyFrame = true;
+    try {
+      let text = null;
+      if (detector) {
+        const codes = await detector.detect(video);
+        if (codes.length) text = codes[0].rawValue;
+      } else if (window.jsQR) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = window.jsQR(img.data, img.width, img.height);
+        if (code) text = code.data;
+      }
+      if (text) {
+        const p = parsePairLink(text);
+        if (p) {
+          stopScan();
+          beginPair(p);
+        } else {
+          toast("Это не QR-код программы «Мой ПК».", "bad");
+        }
+      }
+    } catch {}
+    busyFrame = false;
+  }, 300);
+}
+
+$("btn-scan").onclick = startScan;
+$("btn-scan-close").onclick = stopScan;
+
 $("btn-setpin").onclick = async () => {
   const a = $("pin1").value, b = $("pin2").value;
   if (!/^\d{4,12}$/.test(a)) return ($("setpin-err").textContent = "PIN — от 4 до 12 цифр.");

@@ -1,7 +1,7 @@
 // sw.js — чтобы приложение открывалось как обычное, даже при слабой сети.
 // После изменения файлов увеличьте номер версии, иначе телефон покажет старые.
-const VERSION = "pcr-2";
-const FILES = ["./", "index.html", "app.js", "proto.js", "app.css", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const VERSION = "pcr-3";
+const FILES = ["./", "index.html", "app.js", "proto.js", "app.css", "manifest.webmanifest", "icon-192.png", "icon-512.png", "jsqr.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

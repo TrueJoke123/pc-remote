@@ -54,3 +54,9 @@ header h1 { flex: 1; margin: 8px 0; overflow: hidden; text-overflow: ellipsis; w
 .toast.ok { border-color: var(--ok); }
 details { margin-top: 20px; }
 summary { color: var(--muted); }
+
+.scanner { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 12px; padding: 16px; z-index: 10; }
+.scanner[hidden] { display: none; }
+.scanner video { width: 100%; max-width: 480px; border-radius: 16px; border: 2px solid var(--accent); }
+.scanner p { color: #fff; text-align: center; }

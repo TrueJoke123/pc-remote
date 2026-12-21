@@ -20,9 +20,10 @@
     <h1>Мой ПК</h1>
     <p>Телефон ещё не привязан к компьютеру.</p>
     <ol>
-      <li>На компьютере запустите <b>python agent.py pair</b>.</li>
-      <li>Наведите камеру телефона на QR-код и откройте ссылку.</li>
+      <li>На компьютере откройте <b>MyPC.exe</b> и выберите «Привязать телефон».</li>
+      <li>Нажмите кнопку ниже и наведите камеру на QR-код на экране компьютера.</li>
     </ol>
+    <button id="btn-scan" class="wide">📷 Сканировать QR-код</button>
     <details>
       <summary>Нет камеры? Вставить ссылку вручную</summary>
       <textarea id="manual-link" rows="4" placeholder="https://…#k=…"></textarea>
@@ -84,6 +85,13 @@
 
     <button id="btn-forget" class="link">Отвязать компьютер</button>
   </section>
+
+  <!-- Сканер QR-кода -->
+  <div id="scanner" class="scanner" hidden>
+    <video id="scan-video" playsinline muted></video>
+    <p>Наведите камеру на QR-код на экране компьютера</p>
+    <button id="btn-scan-close" class="wide secondary">Отмена</button>
+  </div>
 
   <div id="toast" class="toast" hidden></div>
 
