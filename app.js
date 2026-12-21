@@ -1,7 +1,7 @@
 // app.js — приложение-пульт «Мой ПК» для телефона.
 import * as P from "./proto.js";
 
-const STORE = "pcr-v1";          // где хранится привязка (ключ зашифрован PIN-кодом)
+const STORE = "pcr-v2";          // где хранится привязка (ключ зашифрован PIN-кодом)
 const FAILS = "pcr-fails";       // счётчик неверных PIN
 const REPLY_TIMEOUT = 20000;     // сколько ждать ответа компьютера, мс
 const AUTOLOCK_MS = 5 * 60000;   // закрывать пульт, если приложение свёрнуто 5 минут
@@ -9,12 +9,11 @@ const AUTOLOCK_MS = 5 * 60000;   // закрывать пульт, если пр
 const $ = (id) => document.getElementById(id);
 
 let keys = null;        // ключи после ввода PIN (только в памяти)
-let server = null;
+let server = null;      // адрес почтового ящика (Supabase)
+let apiKey = null;      // публичный ключ Supabase (пускает только к функциям ящика)
 let pcName = "Мой ПК";
-let es = null;          // поток ответов с сервера
 let hiddenAt = 0;
 let newPair = null;     // данные из QR-ссылки до сохранения
-const pending = new Map(); // номер команды -> ожидание ответа
 
 // ------------------------------------------------------------------ экран и сообщения
 
@@ -51,10 +50,12 @@ function parsePairLink(text) {
   const q = new URLSearchParams(i >= 0 ? text.slice(i + 1) : text);
   const k = q.get("k") || "";
   if (!/^[A-Za-z0-9_-]{22,}$/.test(k)) return null;
-  let s = (q.get("s") || P.DEFAULT_SERVER).trim().replace(/\/+$/, "");
-  if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~\/-]*)?$/.test(s)) s = P.DEFAULT_SERVER; // только https
+  const s = (q.get("s") || "").trim().replace(/\/+$/, "");
+  if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(s)) return null; // только https
+  const a = (q.get("a") || "").trim();
+  if (!/^[A-Za-z0-9._-]{20,400}$/.test(a)) return null;
   const n = (q.get("n") || "Мой ПК").slice(0, 60);
-  return { k, s, n };
+  return { k, s, a, n };
 }
 
 function beginPair(p) {
@@ -79,11 +80,11 @@ $("btn-setpin").onclick = async () => {
   $("btn-setpin").disabled = true;
   try {
     const box = await P.lockSecret(newPair.k, a);
-    localStorage.setItem(STORE, JSON.stringify({ v: 1, name: newPair.n, server: newPair.s, box }));
+    localStorage.setItem(STORE, JSON.stringify({ v: 2, name: newPair.n, server: newPair.s, key: newPair.a, box }));
     localStorage.removeItem(FAILS);
     const p = newPair;
     newPair = null;
-    await openMain(p.k, p.s, p.n);
+    await openMain(p.k, p.s, p.a, p.n);
   } finally {
     $("btn-setpin").disabled = false;
   }
@@ -118,7 +119,7 @@ async function tryUnlock() {
   }
   localStorage.removeItem(FAILS);
   $("unlock-err").textContent = "";
-  await openMain(secret, st.server, st.name);
+  await openMain(secret, st.server, st.key, st.name);
 }
 
 $("btn-unlock").onclick = tryUnlock;
@@ -126,10 +127,6 @@ $("pin").addEventListener("keydown", (e) => e.key === "Enter" && tryUnlock());
 
 function lockApp() {
   keys = null;
-  if (es) es.close();
-  es = null;
-  for (const w of pending.values()) clearTimeout(w.timer);
-  pending.clear();
   const st = loadStore();
   if (!st) return show("welcome");
   $("unlock-title").textContent = st.name;
@@ -149,38 +146,25 @@ $("btn-forget2").onclick = forget;
 
 // ------------------------------------------------------------------ связь
 
-async function openMain(secret, srv, name) {
+async function openMain(secret, srv, key, name) {
   keys = await P.deriveKeys(secret);
   server = srv;
+  apiKey = key;
   pcName = name;
   $("pc-name").textContent = name;
   show("main");
-  connect();
   send("ping", true);
 }
 
-function connect() {
-  if (es) es.close();
-  es = new EventSource(`${server}/${keys.replyTopic}/sse`);
-  es.onmessage = (e) => onEvent(e.data);
-}
-
-async function onEvent(data) {
-  let ev;
-  try {
-    ev = JSON.parse(data);
-  } catch {
-    return;
-  }
-  if (ev.event !== "message" || !keys) return;
-  const p = await checkReply(ev.message);
-  if (!p) return;
-  const w = pending.get(p.re);
-  if (w) {
-    pending.delete(p.re);
-    clearTimeout(w.timer);
-    w.resolve(p);
-  }
+// Вызов функции почтового ящика в Supabase.
+async function rpc(name, args) {
+  const r = await fetch(`${server}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: apiKey },
+    body: JSON.stringify(args),
+  });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
 }
 
 async function checkReply(body) {
@@ -190,66 +174,61 @@ async function checkReply(body) {
   return p;
 }
 
-// Запасной путь: если ответ проскочил мимо потока, спросить сервер напрямую.
-async function pollReply(nonce, since) {
-  try {
-    const r = await fetch(`${server}/${keys.replyTopic}/json?poll=1&since=${since - 5}`);
-    for (const line of (await r.text()).split("\n")) {
-      if (!line.trim()) continue;
-      const ev = JSON.parse(line);
-      if (ev.event !== "message") continue;
-      const p = await checkReply(ev.message);
-      if (p && p.re === nonce) return p;
-    }
-  } catch {}
+// Ждём ответ компьютера: раз в секунду заглядываем в ящик ответов.
+async function waitReply(nonce, afterId) {
+  const until = Date.now() + REPLY_TIMEOUT;
+  while (Date.now() < until && keys) {
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      const rows = await rpc("relay_get", { p_topic: keys.replyTopic, p_after: afterId });
+      for (const row of rows) {
+        const p = await checkReply(row.body);
+        if (p && p.re === nonce) return p;
+      }
+    } catch {}
+  }
   return null;
 }
 
+const busy = new Set();
 async function send(cmd, silent = false, btn = null) {
-  if (!keys) return;
-  const payload = P.makeCommand(cmd);
-  const body = await P.signMessage(keys, payload);
+  if (!keys || busy.has(cmd)) return;
+  busy.add(cmd);
   if (btn) btn.classList.add("busy");
-  if (cmd === "ping") {
-    setDot("wait");
-    $("status-line").textContent = "Проверяю связь…";
-  }
-  const answer = new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      pending.delete(payload.n);
-      resolve(null);
-    }, REPLY_TIMEOUT);
-    pending.set(payload.n, { resolve, timer });
-  });
   try {
-    const r = await fetch(`${server}/${keys.cmdTopic}`, { method: "POST", body });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-  } catch (e) {
-    const w = pending.get(payload.n);
-    if (w) clearTimeout(w.timer);
-    pending.delete(payload.n);
+    const payload = P.makeCommand(cmd);
+    const body = await P.signMessage(keys, payload);
+    if (cmd === "ping") {
+      setDot("wait");
+      $("status-line").textContent = "Проверяю связь…";
+    }
+    let cmdId;
+    try {
+      cmdId = await rpc("relay_post", { p_topic: keys.cmdTopic, p_body: body });
+    } catch (e) {
+      setDot("off");
+      $("status-line").textContent = "Нет связи с сервером";
+      toast("Не удалось отправить: проверьте интернет на телефоне.", "bad");
+      return;
+    }
+    const reply = await waitReply(payload.n, cmdId);
+    if (!keys) return; // пульт закрыли, пока ждали
+    if (!reply) {
+      setDot("off");
+      $("status-line").textContent = "Компьютер не отвечает";
+      $("status-info").textContent = "Он выключен, спит, нет интернета или агент не запущен.";
+      if (!silent) toast("Компьютер не ответил.", "bad");
+      return;
+    }
+    setDot("on");
+    const time = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+    $("status-line").textContent = `В сети · проверено в ${time}`;
+    if (reply.info) renderInfo(reply.info);
+    if (!(silent && reply.ok)) toast(reply.msg || (reply.ok ? "Готово" : "Ошибка"), reply.ok ? "ok" : "bad");
+  } finally {
+    busy.delete(cmd);
     if (btn) btn.classList.remove("busy");
-    setDot("off");
-    $("status-line").textContent = "Нет связи с сервером";
-    toast("Не удалось отправить: проверьте интернет на телефоне.", "bad");
-    return;
   }
-  let reply = await answer;
-  if (!reply && keys) reply = await pollReply(payload.n, payload.t);
-  if (btn) btn.classList.remove("busy");
-  if (!keys) return; // пульт закрыли, пока ждали
-  if (!reply) {
-    setDot("off");
-    $("status-line").textContent = "Компьютер не отвечает";
-    $("status-info").textContent = "Он выключен, спит, нет интернета или агент не запущен.";
-    if (!silent || cmd !== "ping") toast("Компьютер не ответил.", "bad");
-    return;
-  }
-  setDot("on");
-  const time = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  $("status-line").textContent = `В сети · проверено в ${time}`;
-  if (reply.info) renderInfo(reply.info);
-  if (!(silent && reply.ok)) toast(reply.msg || (reply.ok ? "Готово" : "Ошибка"), reply.ok ? "ok" : "bad");
 }
 
 function fmtMinutes(m) {
@@ -285,15 +264,12 @@ for (const btn of document.querySelectorAll("[data-cmd]")) {
   });
 }
 
-// Свернули приложение — закрываем поток; через 5 минут в фоне просим PIN заново.
+// Через 5 минут в фоне приложение снова просит PIN.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     hiddenAt = Date.now();
-    if (es) es.close();
-    es = null;
   } else if (keys) {
     if (Date.now() - hiddenAt > AUTOLOCK_MS) return lockApp();
-    connect();
     send("ping", true);
   }
 });
