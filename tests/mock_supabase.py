@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 KEY = "test_publishable_key_123456"
 LOCK = threading.Lock()
+STATE = {}  # ящик -> (запись, когда)
 ROWS = []  # dict(id, topic, body, t)
 TOPIC = re.compile(r"^pcr_[0-9a-f]{40}$")
 
@@ -97,6 +98,12 @@ class H(BaseHTTPRequestHandler):
                 rows = [{"id": r["id"], "body": r["body"], "t": int(r["t"])} for r in ROWS
                         if r["topic"] == args.get("p_topic") and r["id"] > after and now - r["t"] < 600]
                 return self.answer(200, rows[:50])
+            if name == "relay_state_set":
+                STATE[args["p_topic"]] = (args["p_body"], now)
+                return self.answer(200, None)
+            if name == "relay_state_get":
+                body, t = STATE.get(args.get("p_topic"), (None, 0))
+                return self.answer(200, [{"body": body, "age": int(now - t)}] if body else [])
             if name == "relay_last":
                 return self.answer(200, len(ROWS))
         self.answer(404, {"message": "no such function"})

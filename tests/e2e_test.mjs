@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { describe } from "../pcstate.js";
 import * as P from "../proto.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -71,6 +72,16 @@ try {
   const ping = await cmd(P.makeCommand("ping"));
   check("ping: ответ пришёл и подпись верна", ping.reply && ping.reply.ok === true);
   check("ping: в ответе есть данные ПК", ping.reply && ping.reply.info && "agent" in ping.reply.info);
+
+  const [row] = await rpc("relay_state_get", { p_topic: keys.replyTopic });
+  const st = row && (await P.verifyMessage(keys, row.body));
+  check("состояние ПК лежит на сервере и подписано", st && st.d === "state" && st.p === "on" && row.age < 40);
+  const now = Date.now() / 1000, on = { p: "on", l: false, s: 1, lt: now, st: now };
+  const title = (s, age = 5) => describe({ ...on, ...s }, age).title;
+  check("состояния называются верно", title({}) === "Включён" && title({ l: true }) === "Заблокирован"
+    && title({ s: 0 }) === "Включён, экран выключен" && title({ l: true, s: 0 }) === "Заблокирован, экран выключен"
+    && title({ p: "sleep" }, 9999) === "Спит" && title({ p: "off" }, 99999) === "Выключен"
+    && title({ p: "restart" }) === "Перезагружается" && title({ s: 0 }, 300) === "Спит" && title({}, 300) === "Не отвечает");
 
   const lock = await cmd(P.makeCommand("lock"));
   check("lock: «Экран заблокирован»", lock.reply && lock.reply.msg === "Экран заблокирован");

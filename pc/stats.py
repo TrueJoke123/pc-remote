@@ -353,7 +353,9 @@ def pc_journal(log_path):
     return out[:-JOURNAL - 1:-1]
 
 
-def _is_locked():
+def is_locked():
+    if not IS_WIN:
+        return False
     wts = ctypes.WinDLL("wtsapi32")
     buf, n = ctypes.c_void_p(), wintypes.DWORD()
     if not wts.WTSQuerySessionInformationW(None, wintypes.DWORD(-1), 25, ctypes.byref(buf), ctypes.byref(n)):
@@ -365,17 +367,18 @@ def _is_locked():
         wts.WTSFreeMemory(buf)
 
 
-def watch_lock():
-    """Записывать в журнал блокировку и разблокировку."""
+def watch_lock(changed=lambda locked: None):
+    """Записывать в журнал блокировку и разблокировку и сообщать о них."""
     def run():
-        was = _is_locked()
+        was = is_locked()
         while True:
             time.sleep(2)
-            now = _is_locked()
+            now = is_locked()
             if now is not None and now != was:
                 if was is not None:
                     log.info(LOCKED if now else UNLOCKED)
                 was = now
+                changed(now)
     if IS_WIN:
         threading.Thread(target=run, daemon=True).start()
 

@@ -106,7 +106,7 @@
   <section id="scr-main" class="screen" hidden>
     <header>
       <span id="dot" class="dot"></span>
-      <h1 id="pc-name">Мой ПК</h1>
+      <div class="who"><h1 id="pc-name">Мой ПК</h1><span id="pc-state"></span></div>
       <button id="btn-lockapp" class="icon" title="Закрыть пульт" aria-label="Закрыть пульт"><svg class="i"><use href="#i-key"/></svg></button>
     </header>
 
@@ -115,6 +115,7 @@
     <div id="tab-remote" class="pane">
     <div id="status" class="card">
       <div id="status-line">Проверяю связь…</div>
+      <div id="status-detail" class="muted" hidden></div>
       <div id="status-tiles" class="tiles"></div>
       <div id="status-info" class="muted"></div>
     </div>

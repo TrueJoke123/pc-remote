@@ -43,9 +43,10 @@ import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # для запуска с ключом -I
 import live
+import power
 import stats
 
-VERSION = "1.4"
+VERSION = "1.5"
 FROZEN = getattr(sys, "frozen", False)  # True, если это собранный MyPC.exe
 HERE = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
 RES = getattr(sys, "_MEIPASS", HERE)     # где лежат вложенные файлы (qrcode.js)
@@ -205,7 +206,7 @@ def verify_message(keys, body):
 
 # --------------------------------------------------------------------------- сеть
 
-def rpc(cfg, name, args=None):
+def rpc(cfg, name, args=None, timeout=20):
     """Вызвать функцию почтового ящика в Supabase и вернуть её ответ."""
     url = cfg["server"].rstrip("/") + "/rest/v1/rpc/" + name
     req = urllib.request.Request(
@@ -214,8 +215,14 @@ def rpc(cfg, name, args=None):
         method="POST",
         headers={"User-Agent": USER_AGENT, "Content-Type": "application/json", "apikey": cfg["key"]},
     )
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8") or "null")
+
+
+def publish_state(cfg, keys, state, timeout):
+    """Оставить на сервере последнее состояние ПК: телефон прочтёт его, даже когда ПК выключен."""
+    body = sign_message(keys, dict(state, v=1, d="state"))
+    rpc(cfg, "relay_state_set", {"p_topic": keys["reply_topic"], "p_body": body}, timeout)
 
 
 def publish_reply(cfg, keys, payload):
@@ -369,6 +376,18 @@ def pc_info():
 
 
 LIVE = None  # быстрый канал, создаётся в listen()
+POWER = None # состояние ПК для телефона, создаётся там же
+
+
+def fall_asleep():
+    if POWER:
+        POWER.leaving("sleep")     # заранее: после команды сна сеть может уже не работать
+    ctypes.windll.powrprof.SetSuspendState(0, 1, 0)
+
+
+def going(kind):
+    if POWER:
+        POWER.next = kind
 
 
 def execute(cmd, cfg):
@@ -399,15 +418,18 @@ def execute(cmd, cfg):
         return True, "Монитор гаснет", None
     if cmd == "sleep":
         if not DRY_RUN:
-            later(3, lambda: ctypes.windll.powrprof.SetSuspendState(0, 1, 0))
+            later(3, fall_asleep)
         return True, "Компьютер засыпает", None
     if cmd == "shutdown":
         run_quiet(["shutdown", "/s", "/t", str(delay), "/c", "Мой ПК: выключение с телефона"])
+        going("off")
         return True, "Выключение через %d с. Можно отменить." % delay, None
     if cmd == "restart":
         run_quiet(["shutdown", "/r", "/t", str(delay), "/c", "Мой ПК: перезагрузка с телефона"])
+        going("restart")
         return True, "Перезагрузка через %d с. Можно отменить." % delay, None
     if cmd == "cancel":
+        going(None)
         try:
             run_quiet(["shutdown", "/a"])
             return True, "Выключение отменено", None
@@ -484,9 +506,12 @@ def handle(body, cfg, keys, guard):
 
 
 def listen(cfg, keys):
-    global LIVE
+    global LIVE, POWER
     LIVE = live.Live(cfg, DRY_RUN, LOG_PATH)
-    stats.watch_lock()
+    POWER = power.Power(lambda s, timeout: publish_state(cfg, keys, s, timeout), stats.is_locked(), DRY_RUN)
+    if "ping" in cfg.get("allow", []):
+        POWER.start()
+    stats.watch_lock(POWER.locked)
     guard = Guard()
     after = None      # номер последнего прочитанного письма
     backoff = 2

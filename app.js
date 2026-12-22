@@ -5,6 +5,7 @@ import { initTouchpad } from "./touchpad.js";
 import { CameraView } from "./camera.js";
 import { ScreenView, initKeyboard } from "./screen.js";
 import { StatusView } from "./status.js";
+import { describe } from "./pcstate.js";
 
 const STORE = "pcr-v2";          // где хранится привязка (ключ зашифрован PIN-кодом)
 const FAILS = "pcr-fails";       // счётчик неверных PIN
@@ -256,6 +257,8 @@ document.addEventListener("keydown", (e) => {   // обычная клавиат
 
 function lockApp() {
   keys = null;
+  pcState = null;
+  offline = 0;
   closeLive();
   const st = loadStore();
   if (!st) return show("welcome");
@@ -288,7 +291,9 @@ async function openMain(secret, srv, key, name) {
   makeLive(secret);
   selectTab("remote");
   show("main");
+  drawState();
   send("ping", true);
+  readState();
 }
 
 // Вызов функции почтового ящика в Supabase.
@@ -307,6 +312,47 @@ async function checkReply(body) {
   if (!p || p.v !== 1 || p.d !== "pc" || typeof p.re !== "string") return null;
   if (Math.abs(P.nowSec() - p.t) > 300) return null;
   return p;
+}
+
+// ---- Состояние компьютера: последняя запись, которую он оставил на сервере
+
+let pcState = null;     // { s: запись, age: сколько ей было секунд, at: когда прочитали }
+let offline = 0;        // сколько раз подряд не удалось прочитать: значит, нет интернета на телефоне
+
+async function readState() {
+  if (!keys || document.hidden) return;
+  const my = keys;
+  let row;
+  try {
+    [row] = await rpc("relay_state_get", { p_topic: my.replyTopic });
+  } catch {
+    if (keys === my && pcState && ++offline >= 2) drawState();
+    return;
+  }
+  offline = 0;
+  const s = row && (await P.verifyMessage(my, row.body));
+  if (keys !== my || !s || s.v !== 1 || s.d !== "state") return;
+  const was = pcState && nowState();
+  pcState = { s, age: row.age, at: Date.now() };
+  drawState();
+  if (was && !was.on && nowState().on) send("ping", true); // проснулся или включился: обновить заряд, память, звук
+}
+const nowState = () => offline >= 2
+  ? { title: "Нет связи с сервером", dot: "off", icon: "ping", since: "", detail: "Проверьте интернет на телефоне.", on: false }
+  : describe(pcState.s, pcState.age + (Date.now() - pcState.at) / 1000);
+setInterval(readState, 5000);
+
+function drawState() {
+  const d = pcState && nowState();
+  $("pc-state").textContent = d ? [d.title, d.since].filter(Boolean).join(" ") : "";
+  $("status-detail").textContent = d ? d.detail : "";
+  $("status-detail").hidden = !d?.detail;
+  $("status-tiles").hidden = $("status-info").hidden = !!d && !d.on;
+  if (!d) return;
+  setDot(d.dot);
+  const line = [svgIcon(d.icon), Object.assign(document.createElement("span"), { textContent: d.title })];
+  if (d.since) line.push(Object.assign(document.createElement("span"), { className: "since", textContent: d.since }));
+  $("status-line").replaceChildren(...line);
 }
 
 // Ждём ответ компьютера: раз в секунду заглядываем в ящик ответов.
@@ -333,7 +379,7 @@ async function send(cmd, silent = false, btn = null) {
   try {
     const payload = P.makeCommand(cmd);
     const body = await P.signMessage(keys, payload);
-    if (cmd === "ping") {
+    if (cmd === "ping" && !pcState) {
       setDot("wait");
       $("status-line").textContent = "Проверяю связь…";
     }
@@ -348,6 +394,12 @@ async function send(cmd, silent = false, btn = null) {
     }
     const reply = await waitReply(payload.n, cmdId);
     if (!keys) return; // пульт закрыли, пока ждали
+    if (!reply && pcState) {
+      await readState();
+      drawState();
+      if (!silent) toast(nowState().on ? "Компьютер не ответил." : `Команда не выполнена. Компьютер: ${nowState().title.toLowerCase()}.`, "bad");
+      return;
+    }
     if (!reply) {
       setDot("off");
       $("status-line").textContent = "Компьютер не отвечает";
@@ -355,9 +407,9 @@ async function send(cmd, silent = false, btn = null) {
       if (!silent) toast("Компьютер не ответил.", "bad");
       return;
     }
-    setDot("on");
+    if (!pcState) setDot("on");
     const time = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-    $("status-line").textContent = `В сети · проверено в ${time}`;
+    if (!pcState) $("status-line").textContent = `В сети · проверено в ${time}`;
     if (reply.info && cmd !== "live") renderInfo(reply.info);
     if (cmd === "live") return reply; // об ошибке скажет строка состояния мыши
     if (!(silent && reply.ok)) toast(reply.msg || (reply.ok ? "Готово" : "Ошибка"), reply.ok ? "ok" : "bad");
@@ -571,6 +623,7 @@ document.addEventListener("visibilitychange", () => {
   } else if (keys) {
     if (Date.now() - hiddenAt > AUTOLOCK_MS) return lockApp();
     send("ping", true);
+    readState();
     if (live && tab !== "remote") live.start();
   }
 });
