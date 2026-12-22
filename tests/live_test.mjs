@@ -83,6 +83,13 @@ try {
     st("load").d.cpu >= 0 && st("load").d.cpu <= 100 && st("load").d.top.length > 0);
   check("журнал приложения читается", await until(() => st("app")) && st("app").d?.some((r) => r[2].includes("Быстрый канал открыт")));
   check("журнал ноутбука читается", await until(() => st("pc")) && Array.isArray(st("pc").d));
+  const aw = () => got.findLast((m) => m.aw && m.msg)?.aw;
+  live.push(["z", "h", 3]);
+  check("не давать уснуть: на 3 часа", await until(() => aw()?.on && Math.abs(aw().until - Date.now() / 1000 - 10800) < 10));
+  live.push(["z", "off"]);
+  check("не давать уснуть: выключается", await until(() => aw()?.on === false));
+  live.push(["z", "h", -1]);
+  check("не давать уснуть: неверное время → отказ", await until(() => got.some((m) => m.msg === "Неверное время" && m.ok === false)));
   live.push(["v", 1, 1, 77]);
   check("камера: предложение связи пришло", await until(() => got.some((m) => m.cam?.t === "offer" && m.cam.id === 77)));
   live.push(["v", 0, 0, 0]);

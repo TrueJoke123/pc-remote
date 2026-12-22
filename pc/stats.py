@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 from ctypes import wintypes
 from datetime import datetime
 
+import awake
 import winctl
 
 log = logging.getLogger("pc-remote")
@@ -382,7 +383,8 @@ def watch_lock():
 class Status:
     """Отвечает телефону в отдельном потоке, чтобы мышь не ждала."""
 
-    def __init__(self, emit, log_path):
+    def __init__(self, emit, log_path, dry=False):
+        self.awake = awake.Awake(dry)
         self.emit, self.log_path = emit, log_path
         self.load = None
         self.busy = set()
@@ -404,6 +406,7 @@ class Status:
             else:
                 self.load = self.load or Load()
                 data = self.load.read()
+                data["aw"] = self.awake.state()
             self.emit(sid, {"st": {"t": kind, "d": data}})
         except Exception as e:
             log.warning("Состояние (%s) не прочитано: %s", kind, e)

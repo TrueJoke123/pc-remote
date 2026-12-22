@@ -53,6 +53,11 @@ export class StatusView {
     for (const b of root.querySelectorAll("[data-page]")) b.onclick = () => this.show(b.dataset.page);
     for (const b of root.querySelectorAll("[data-sort]")) b.onclick = () => { this.sort = b.dataset.sort; this.draw(); };
     this.root = root;
+    this.windows([]);
+    this.q(".awake-btn").onclick = () => {
+      const [mode, value] = this.q(".awake select").value.split(":");
+      this.send(this.awake?.on ? ["z", "off"] : value ? ["z", mode, Number(value)] : ["z", mode]);
+    };
     setInterval(() => this.page === "load" && this.ask(), 3000);
   }
 
@@ -64,6 +69,28 @@ export class StatusView {
     this.q(".st-log").replaceChildren();
     this.note(page === "load" && this.data ? "" : "Загружаю…");
     this.ask();
+  }
+
+  // Список «пока работает…» собираем из открытых окон
+  windows(list) {
+    const select = this.q(".awake select");
+    if (document.activeElement === select) return; // список открыт под пальцем
+    const was = select.value, seen = new Set();
+    const apps = list.filter((w) => !seen.has(w.app) && seen.add(w.app)).map((w) => ["app:" + w.id, `Пока работает «${w.app}»`]);
+    select.replaceChildren(...[["on", "Пока не выключу"], ["h:1", "1 час"], ["h:3", "3 часа"], ["h:8", "8 часов"], ...apps]
+      .map(([v, text]) => new Option(text, v)));
+    if ([...select.options].some((o) => o.value === was)) select.value = was;
+  }
+
+  drawAwake(a) {
+    this.awake = a;
+    const btn = this.q(".awake-btn"), select = this.q(".awake select");
+    btn.textContent = a.on ? "Выключить" : "Включить";
+    btn.classList.toggle("held", a.on);
+    select.disabled = a.on;
+    this.q(".awake-text").textContent = !a.on ? "Работает и на заблокированном компьютере. Экран при этом гаснет."
+      : (a.app ? `Не уснёт, пока работает «${a.app}».` : a.until ? `Не уснёт до ${time(a.until)}.` : "Не уснёт, пока не выключите.") +
+        (a.bat ? " ⚠️ Подключите зарядку: от батареи Windows может всё равно усыпить." : " Крышку не закрывайте.");
   }
 
   note(text) {
@@ -99,6 +126,7 @@ export class StatusView {
     const d = this.data;
     if (!d) return;
     this.q(".st-load").hidden = this.page !== "load";
+    if (d.aw) this.drawAwake(d.aw);
     const v = verdict(d);
     this.q(".st-verdict").textContent = v.text;
     this.q(".st-verdict").className = "st-verdict " + v.level;

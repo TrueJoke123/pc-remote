@@ -428,9 +428,10 @@ function makeLive(secret) {
       } else camera.reset();
     },
     onMessage(p) {
-      if (Array.isArray(p.w)) renderWindows(p.w);
+      if (Array.isArray(p.w)) renderWindows(p.w), status.windows(p.w);
       if (p.cam) camera.receive(p.cam);
       if (p.st) status.receive(p.st);
+      if (p.aw) status.drawAwake(p.aw);
       if (typeof p.msg === "string") toast(p.msg, p.ok ? "ok" : "bad");
     },
   });
@@ -450,7 +451,7 @@ function selectTab(name) {
 for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => selectTab(b.dataset.tab);
 
 const push = (ev) => (live ? live.push(ev) : false);
-const askWindows = () => tab === "apps" && push(["w"]);
+const askWindows = () => (tab === "apps" || tab === "status") && push(["w"]);
 setInterval(askWindows, 5000);
 
 try { $("speed").value = localStorage.getItem(SPEED) || "1.6"; } catch {}
