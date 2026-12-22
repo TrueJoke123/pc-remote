@@ -41,7 +41,10 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-VERSION = "1.0"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # для запуска с ключом -I
+import live
+
+VERSION = "1.1"
 FROZEN = getattr(sys, "frozen", False)  # True, если это собранный MyPC.exe
 HERE = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
 RES = getattr(sys, "_MEIPASS", HERE)     # где лежат вложенные файлы (qrcode.js)
@@ -78,6 +81,7 @@ ALL_COMMANDS = {
     "shutdown":   ("Выключить ПК (через задержку)", True),
     "restart":    ("Перезагрузить ПК (через задержку)", True),
     "cancel":     ("Отменить выключение/перезагрузку", False),
+    "live":       ("Мышь и список открытых окон", False),
 }
 
 log = logging.getLogger("pc-remote")
@@ -117,6 +121,7 @@ def default_config():
         "secret": "",
         "shutdown_delay": 60,
         "allow": list(ALL_COMMANDS.keys()),
+        "allow_v": 2,
     }
 
 
@@ -124,7 +129,13 @@ def load_config():
     cfg = default_config()
     if os.path.exists(CONFIG_PATH):
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-            cfg.update(json.load(f))
+            saved = json.load(f)
+        cfg.update(saved)
+        if "allow" in saved and saved.get("allow_v", 1) < 2:
+            # файл от версии 1.0: один раз добавляем новую команду, дальше список меняет только хозяин
+            cfg["allow"] = [c for c in saved["allow"] if c != "live"] + ["live"]
+            cfg["allow_v"] = 2
+            save_config(cfg)
     if not cfg.get("secret"):
         cfg["secret"] = new_secret()
         save_config(cfg)
@@ -352,6 +363,9 @@ def pc_info():
     return info
 
 
+LIVE = None  # быстрый канал, создаётся в listen()
+
+
 def execute(cmd, cfg):
     """Выполнить команду из списка. Вернёт (ok, сообщение, данные)."""
     delay = max(10, min(600, int(cfg.get("shutdown_delay", 60))))
@@ -394,6 +408,9 @@ def execute(cmd, cfg):
             return True, "Выключение отменено", None
         except subprocess.CalledProcessError:
             return True, "Нечего отменять", None
+    if cmd == "live":
+        sid = LIVE.open() if LIVE else None
+        return (True, "Мышь подключена", {"sid": sid}) if sid else (False, "Быстрый канал не открылся", None)
     return False, "Неизвестная команда", None
 
 
@@ -460,6 +477,8 @@ def handle(body, cfg, keys, guard):
 
 
 def listen(cfg, keys):
+    global LIVE
+    LIVE = live.Live(cfg, DRY_RUN)
     guard = Guard()
     after = None      # номер последнего прочитанного письма
     backoff = 2
@@ -487,7 +506,7 @@ def listen(cfg, keys):
 
 def single_instance():
     """Не даём запустить второй агент: иначе команды выполнялись бы дважды."""
-    if not IS_WIN:
+    if not IS_WIN or DRY_RUN:  # пробный запуск рабочему агенту не мешает
         return True
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateMutexW.restype = wintypes.HANDLE

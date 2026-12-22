@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a">
   <!-- Защита от внедрения чужого кода: скрипты только свои, сеть только https -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; base-uri 'none'; form-action 'none'">
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: wss:; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Мой ПК</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -59,6 +59,9 @@
       <button id="btn-lockapp" class="icon" title="Закрыть пульт">🔑</button>
     </header>
 
+    <div id="live-line" class="live-line" hidden></div>
+
+    <div id="tab-remote" class="pane">
     <div id="status" class="card">
       <div id="status-line">Проверяю связь…</div>
       <div id="status-info" class="muted"></div>
@@ -84,6 +87,29 @@
     <button data-cmd="cancel" class="wide secondary">✖ Отменить выключение</button>
 
     <button id="btn-forget" class="link">Отвязать компьютер</button>
+    </div>
+
+    <div id="tab-mouse" class="pane" hidden>
+      <div id="pad" class="pad">
+        <p>Ведите пальцем — курсор<br>Касание — нажать<br>Касание двумя пальцами — правая кнопка<br>Два пальца вверх и вниз — прокрутка<br>Коснуться дважды и вести — перетащить</p>
+      </div>
+      <div class="mouse-buttons">
+        <button data-mouse="l">Левая</button>
+        <button data-mouse="r">Правая</button>
+      </div>
+      <label class="speed">Скорость <input id="speed" type="range" min="0.6" max="4" step="0.2" value="1.6"></label>
+    </div>
+
+    <div id="tab-apps" class="pane" hidden>
+      <div id="apps"></div>
+      <p id="apps-empty" class="muted">Здесь появятся открытые окна компьютера.</p>
+    </div>
+
+    <nav class="tabbar">
+      <button data-tab="remote" class="sel">🎛️<span>Пульт</span></button>
+      <button data-tab="mouse">🖱️<span>Мышь</span></button>
+      <button data-tab="apps">🗂️<span>Приложения</span></button>
+    </nav>
   </section>
 
   <!-- Сканер QR-кода -->

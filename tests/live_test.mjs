@@ -1,0 +1,106 @@
+// Проверка быстрого канала (мышь и окна) на поддельном сервере, без настоящих движений мыши.
+// Запуск:  node tests/live_test.mjs
+import { spawn } from "node:child_process";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as P from "../proto.js";
+import { Live, deriveLiveKeys, seal } from "../live.js";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const PY = process.platform === "win32" ? "python" : "python3";
+const PORT = 8766, SERVER = `http://127.0.0.1:${PORT}`, KEY = "test_publishable_key_123456";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failed = 0;
+const check = (name, cond) => { console.log((cond ? "  ✔ " : "  ✘ ") + name); if (!cond) failed++; };
+async function until(fn, ms = 8000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (fn()) return true;
+  return false;
+}
+
+const secret = P.b64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
+const cfgPath = join(mkdtempSync(join(tmpdir(), "pcr-")), "config.json");
+// список команд как в config.json от версии 1.0, без «live»
+writeFileSync(cfgPath, JSON.stringify({ server: SERVER, key: KEY, secret, allow: ["ping"] }));
+
+const server = spawn(PY, ["-I", join(root, "tests/mock_supabase.py"), String(PORT)], { stdio: "inherit" });
+await sleep(700);
+let log = "";
+const agent = spawn(PY, ["-I", join(root, "pc/agent.py")],
+  { env: { ...process.env, PYTHONIOENCODING: "utf-8", PCR_CONFIG: cfgPath, PCR_DRY_RUN: "1" } });
+agent.stdout.on("data", (d) => (log += d));
+agent.stderr.on("data", (d) => (log += d));
+
+try {
+  await until(() => log.includes("Подключено"));
+  const saved = JSON.parse(readFileSync(cfgPath, "utf8"));
+  check("старый config.json: добавлена только команда live", saved.allow.join() === "ping,live" && saved.secret === secret);
+
+  const keys = await P.deriveKeys(secret);
+  const rpc = async (name, args) => (await fetch(`${SERVER}/rest/v1/rpc/${name}`, {
+    method: "POST", headers: { "Content-Type": "application/json", apikey: KEY }, body: JSON.stringify(args) })).json();
+  const got = [], states = [];
+  const live = new Live({
+    secret, server: SERVER, apiKey: KEY,
+    async requestSession() {
+      const cmd = P.makeCommand("live");
+      await rpc("relay_post", { p_topic: keys.cmdTopic, p_body: await P.signMessage(keys, cmd) });
+      for (let i = 0; i < 40; i++, await sleep(200)) {
+        for (const row of await rpc("relay_get", { p_topic: keys.replyTopic, p_after: 0 })) {
+          const r = await P.verifyMessage(keys, row.body);
+          if (r?.re === cmd.n) return r.ok ? { sid: r.info.sid } : { error: r.msg };
+        }
+      }
+      return null;
+    },
+    onState: (s, t) => states.push(s + t),
+    onMessage: (m) => got.push(m),
+  });
+  live.start();
+  check("канал открылся", await until(() => live.state === "on", 15000));
+
+  live.push(["w"]);
+  check("список окон пришёл, кириллица цела", await until(() => got.some((m) => m.w?.[0].app === "Блокнот")));
+  live.push(["a", 102, "focus"]);
+  check("действие с окном выполнено", await until(() => got.some((m) => m.ok && m.msg.includes("focus: Google Chrome"))));
+  live.push(["a", 999, "close"]);
+  check("чужой номер окна → отказ", await until(() => got.some((m) => m.ok === false)));
+
+  await sleep(100);
+  log = "";
+  for (let i = 0; i < 50; i++) { live.push(["m", 2, -1]); await sleep(5); }
+  live.push(["c", "r"]);
+  await until(() => log.includes('["c", "r"]'));
+  const moves = [...log.matchAll(/\["m", (-?[\d.]+), (-?[\d.]+)\]/g)];
+  check(`сдвиги сложены в пачки (${moves.length}) без потерь`, moves.length < 20 &&
+    moves.reduce((s, m) => s + +m[1], 0) === 100 && moves.reduce((s, m) => s + +m[2], 0) === -50);
+
+  console.log("Защита:");
+  const lk = await deriveLiveKeys(secret);
+  const inject = (box) => live.raw("broadcast", { type: "broadcast", event: "p", payload: box });
+  const msg = (extra) => ({ v: 1, d: "phone", sid: live.sid, q: live.out + 1000, e: [["c", "l"]], ...extra });
+  log = "";
+  inject(await seal(lk, msg({ q: 1 })));
+  inject(await seal(lk, msg({ sid: "0".repeat(32) })));
+  inject(await seal(lk, msg({ d: "pc" })));
+  inject(await seal(await deriveLiveKeys(P.b64urlEncode(crypto.getRandomValues(new Uint8Array(32)))), msg({})));
+  const forged = await seal(lk, msg({}));
+  forged.c = (forged.c[0] === "A" ? "B" : "A") + forged.c.slice(1);
+  inject(forged);
+  await sleep(800);
+  check("повтор, чужой сеанс, чужой ключ и подделка отброшены", !log.includes("[проба]"));
+  inject(await seal(lk, msg({ q: ++live.out, e: [["m", "x", 1], ["m", null, 1], ["zzz"], 5, ["c", "l"]] })));
+  check("кривые события не роняют канал", await until(() => log.includes('["c", "l"]')));
+
+  live.stop();
+  check("после закрытия телефона канал закрывается", await until(() => log.includes("Быстрый канал закрыт")));
+  live.start();
+  check("канал открывается снова", await until(() => live.state === "on", 15000));
+  live.stop();
+} finally {
+  agent.kill();
+  server.kill();
+}
+console.log(failed ? `\nОшибок: ${failed}\n${log}` : "\nВсё в порядке.");
+process.exit(failed ? 1 : 0);

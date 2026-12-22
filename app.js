@@ -1,5 +1,7 @@
 // app.js — приложение-пульт «Мой ПК» для телефона.
 import * as P from "./proto.js";
+import { Live } from "./live.js";
+import { initTouchpad } from "./touchpad.js";
 
 const STORE = "pcr-v2";          // где хранится привязка (ключ зашифрован PIN-кодом)
 const FAILS = "pcr-fails";       // счётчик неверных PIN
@@ -199,6 +201,7 @@ $("pin").addEventListener("keydown", (e) => e.key === "Enter" && tryUnlock());
 
 function lockApp() {
   keys = null;
+  closeLive();
   const st = loadStore();
   if (!st) return show("welcome");
   $("unlock-title").textContent = st.name;
@@ -224,6 +227,8 @@ async function openMain(secret, srv, key, name) {
   apiKey = key;
   pcName = name;
   $("pc-name").textContent = name;
+  makeLive(secret);
+  selectTab("remote");
   show("main");
   send("ping", true);
 }
@@ -295,7 +300,8 @@ async function send(cmd, silent = false, btn = null) {
     setDot("on");
     const time = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
     $("status-line").textContent = `В сети · проверено в ${time}`;
-    if (reply.info) renderInfo(reply.info);
+    if (reply.info && cmd !== "live") renderInfo(reply.info);
+    if (cmd === "live") return reply; // об ошибке скажет строка состояния мыши
     if (!(silent && reply.ok)) toast(reply.msg || (reply.ok ? "Готово" : "Ошибка"), reply.ok ? "ok" : "bad");
   } finally {
     busy.delete(cmd);
@@ -336,13 +342,107 @@ for (const btn of document.querySelectorAll("[data-cmd]")) {
   });
 }
 
+// ------------------------------------------------------------------ вкладки, мышь и окна
+
+let live = null;        // быстрый канал, открывается на вкладках «Мышь» и «Приложения»
+let tab = "remote";
+const SPEED = "pcr-speed";
+
+function closeLive() {
+  if (live) live.stop();
+  live = null;
+  renderWindows([]);
+}
+
+function makeLive(secret) {
+  closeLive();
+  live = new Live({
+    secret, server, apiKey,
+    async requestSession() {
+      const r = await send("live", true);
+      if (!r) return null;
+      if (r.ok && r.info) return { sid: r.info.sid };
+      return { error: r.msg === "Неизвестная команда" ? "Обновите программу MyPC на компьютере" : r.msg };
+    },
+    onState(state, text) {
+      const line = $("live-line");
+      line.textContent = text;
+      line.className = "live-line " + state;
+      line.hidden = tab === "remote" || !text;
+      $("tab-mouse").classList.toggle("off", state !== "on");
+      $("tab-apps").classList.toggle("off", state !== "on");
+      if (state === "on") askWindows();
+    },
+    onMessage(p) {
+      if (Array.isArray(p.w)) renderWindows(p.w);
+      if (typeof p.msg === "string") toast(p.msg, p.ok ? "ok" : "bad");
+    },
+  });
+}
+
+function selectTab(name) {
+  tab = name;
+  for (const b of document.querySelectorAll("[data-tab]")) b.classList.toggle("sel", b.dataset.tab === name);
+  for (const t of ["remote", "mouse", "apps"]) $("tab-" + t).hidden = t !== name;
+  $("live-line").hidden = name === "remote" || !$("live-line").textContent;
+  if (name === "remote" || !live) return;
+  live.start();
+  askWindows();
+}
+for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => selectTab(b.dataset.tab);
+
+const push = (ev) => (live ? live.push(ev) : false);
+const askWindows = () => tab === "apps" && push(["w"]);
+setInterval(askWindows, 5000);
+
+try { $("speed").value = localStorage.getItem(SPEED) || "1.6"; } catch {}
+$("speed").onchange = () => { try { localStorage.setItem(SPEED, $("speed").value); } catch {} };
+initTouchpad($("pad"), document.querySelectorAll("[data-mouse]"), push, () => Number($("speed").value));
+
+let shownWindows = "";
+function renderWindows(list) {
+  const key = JSON.stringify(list);
+  if (key === shownWindows) return; // ничего не изменилось, список под пальцем не дёргаем
+  shownWindows = key;
+  $("apps-empty").hidden = list.length > 0;
+  $("apps").replaceChildren(...list.map((w) => {
+    const act = (name, wait = 500) => {
+      if (!push(["a", w.id, name])) return toast("Компьютер ещё не подключён.", "bad");
+      setTimeout(askWindows, wait);
+    };
+    const el = (tag, cls, text, onclick) => {
+      const n = document.createElement(tag);
+      n.className = cls;
+      n.textContent = text; // только текст: заголовки окон чужие, как код их не вставляем
+      if (onclick) n.onclick = onclick;
+      return n;
+    };
+    const card = el("div", "app" + (w.active ? " active" : "") + (w.min ? " min" : ""), "");
+    const open = el("button", "app-open", "", () => act("focus"));
+    open.append(el("b", "", w.app), el("span", "", w.title));
+    const tools = el("div", "app-tools", "");
+    const close = () => confirm(`Закрыть «${w.app}» на компьютере?`) && act("close", 1000);
+    for (const [icon, title, fn] of [["—", "Свернуть", () => act("min")],
+      [w.max ? "❐" : "▢", w.max ? "Обычный размер" : "На весь экран", () => act("max")], ["✕", "Закрыть", close]]) {
+      const b = el("button", "", icon, fn);
+      b.title = title;
+      b.setAttribute("aria-label", title);
+      tools.append(b);
+    }
+    card.append(open, tools);
+    return card;
+  }));
+}
+
 // Через 5 минут в фоне приложение снова просит PIN.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     hiddenAt = Date.now();
+    if (live) live.stop();
   } else if (keys) {
     if (Date.now() - hiddenAt > AUTOLOCK_MS) return lockApp();
     send("ping", true);
+    if (live && tab !== "remote") live.start();
   }
 });
 

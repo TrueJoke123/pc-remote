@@ -1,0 +1,360 @@
+# -*- coding: utf-8 -*-
+"""
+Быстрый канал «Мой ПК» для мыши и окон (Supabase Realtime, задержка около 0,1 с).
+
+Канал открывается только по подписанной команде «live» из почтового ящика и закрывается сам,
+когда телефон замолчал. Порты на компьютере по-прежнему не открываются.
+
+Каждое сообщение зашифровано и подписано; у каждого сеанса свой случайный номер,
+а сообщения внутри него идут по возрастающей, поэтому записать и повторить их нельзя.
+Формат должен совпадать с live.js.
+"""
+
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import math
+import os
+import secrets
+import socket
+import ssl
+import struct
+import threading
+import time
+import urllib.parse
+
+import winctl
+
+log = logging.getLogger("pc-remote")
+
+SESSION_IDLE = 60      # телефон молчит столько секунд — сеанс закрыт
+HELD_IDLE = 4          # кнопка мыши зажата, а телефон пропал — отпустить
+HEARTBEAT = 25
+MAX_SESSIONS = 4
+MAX_EVENTS = 60
+
+
+# --------------------------------------------------------------------------- шифр
+
+def _hmac(key, data):
+    return hmac.new(key, data, hashlib.sha256).digest()
+
+
+def _b64(data):
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def _unb64(s):
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def derive_live_keys(secret_b64):
+    secret = _unb64(secret_b64)
+    return {
+        "enc": _hmac(secret, b"pcr-live-enc-v1"),
+        "mac": _hmac(secret, b"pcr-live-mac-v1"),
+        "topic": "pcr_" + _hmac(secret, b"pcr-topic-live-v1").hex()[:40],
+    }
+
+
+def _xor(key, nonce, data):
+    """Потоковый шифр: гамма из HMAC-SHA256 по счётчику."""
+    out = bytearray()
+    for i in range(0, len(data), 32):
+        block = _hmac(key, nonce + struct.pack(">I", i // 32))
+        out += bytes(a ^ b for a, b in zip(data[i:i + 32], block))
+    return bytes(out)
+
+
+def seal(keys, payload):
+    nonce = secrets.token_bytes(16)
+    data = _xor(keys["enc"], nonce, json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    return {"n": _b64(nonce), "c": _b64(data), "s": _hmac(keys["mac"], nonce + data).hex()}
+
+
+def unseal(keys, box):
+    try:
+        nonce, data, sign = _unb64(box["n"]), _unb64(box["c"]), box["s"]
+        if len(nonce) != 16 or not hmac.compare_digest(_hmac(keys["mac"], nonce + data).hex(), sign):
+            return None
+        payload = json.loads(_xor(keys["enc"], nonce, data).decode("utf-8"))
+        return payload if isinstance(payload, dict) else None
+    except Exception:
+        return None
+
+
+# --------------------------------------------------------------------------- WebSocket
+
+class WebSocket:
+    """Небольшой клиент WebSocket, чтобы не ставить сторонние библиотеки."""
+
+    MAX = 1 << 20
+
+    def __init__(self, url, timeout=10):
+        u = urllib.parse.urlsplit(url)
+        secure = u.scheme == "wss"
+        self.sock = socket.create_connection((u.hostname, u.port or (443 if secure else 80)), timeout)
+        try:
+            self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            if secure:
+                self.sock = ssl.create_default_context().wrap_socket(self.sock, server_hostname=u.hostname)
+            key = base64.b64encode(os.urandom(16)).decode()
+            self.sock.sendall(("GET %s?%s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                               "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                               % (u.path, u.query, u.netloc, key)).encode())
+            self.buf = b""
+            while b"\r\n\r\n" not in self.buf:
+                self._fill()
+            head, self.buf = self.buf.split(b"\r\n\r\n", 1)
+            accept = base64.b64encode(hashlib.sha1(
+                (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+            if b" 101 " not in head.split(b"\r\n")[0] + b" " or accept not in head:
+                raise ConnectionError("сервер не открыл быстрый канал")
+        except Exception:
+            self.sock.close()
+            raise
+        self.parts = b""
+
+    def _fill(self):
+        chunk = self.sock.recv(65536)
+        if not chunk:
+            raise ConnectionError("быстрый канал закрыт")
+        self.buf += chunk
+        if len(self.buf) > self.MAX:
+            raise ConnectionError("слишком большое сообщение")
+
+    def _frame(self, op, data):
+        n = len(data)
+        head = bytes([0x80 | op])
+        if n < 126:
+            head += bytes([0x80 | n])
+        elif n < 65536:
+            head += bytes([0x80 | 126]) + struct.pack(">H", n)
+        else:
+            head += bytes([0x80 | 127]) + struct.pack(">Q", n)
+        mask = os.urandom(4)
+        self.sock.settimeout(10)
+        self.sock.sendall(head + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(data)))
+
+    def send(self, text):
+        self._frame(1, text.encode("utf-8"))
+
+    def _parse(self):
+        """Достать из буфера один целый кадр или None, если он ещё не весь пришёл."""
+        b = self.buf
+        if len(b) < 2:
+            return None
+        n, pos = b[1] & 127, 2
+        if n == 126:
+            if len(b) < 4:
+                return None
+            n, pos = struct.unpack(">H", b[2:4])[0], 4
+        elif n == 127:
+            if len(b) < 10:
+                return None
+            n, pos = struct.unpack(">Q", b[2:10])[0], 10
+        if n > self.MAX:
+            raise ConnectionError("слишком большое сообщение")
+        if len(b) < pos + n:
+            return None
+        self.buf = b[pos + n:]
+        return b[0] & 0x80, b[0] & 15, b[pos:pos + n]
+
+    def recv(self, timeout):
+        """Следующее текстовое сообщение или None, если за timeout ничего не пришло."""
+        until = time.monotonic() + timeout
+        while True:
+            frame = self._parse()
+            if frame is None:
+                left = until - time.monotonic()
+                if left <= 0:
+                    return None
+                self.sock.settimeout(left)
+                try:
+                    self._fill()
+                except (socket.timeout, ssl.SSLWantReadError):
+                    return None
+                continue
+            fin, op, data = frame
+            if op == 8:
+                raise ConnectionError("быстрый канал закрыт сервером")
+            if op == 9:
+                self._frame(10, data)
+            elif op in (0, 1, 2):
+                self.parts += data
+                if len(self.parts) > self.MAX:
+                    raise ConnectionError("слишком большое сообщение")
+                if fin:
+                    text, self.parts = self.parts.decode("utf-8", "replace"), b""
+                    return text
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+# --------------------------------------------------------------------------- сеансы
+
+def _num(v, limit):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise ValueError("не число")
+    return max(-limit, min(limit, v))
+
+
+class Live:
+    def __init__(self, cfg, dry=False):
+        self.keys = derive_live_keys(cfg["secret"])
+        base = cfg["server"].rstrip("/")
+        self.url = "ws" + base[4:] + "/realtime/v1/websocket?" + urllib.parse.urlencode(
+            {"apikey": cfg["key"], "vsn": "1.0.0"})  # http→ws, https→wss
+        self.topic = "realtime:" + self.keys["topic"]
+        self.dry = dry
+        self.mouse = winctl.Mouse(dry)
+        self.lock = threading.Lock()
+        self.sessions = {}               # номер сеанса -> {"q": последний номер, "t": когда слышали, "out": свой номер}
+        self.joined = threading.Event()
+        self.thread = None
+        self.ref = 1
+
+    def open(self):
+        """Новый сеанс для телефона. Вернёт его номер или None, если канал не открылся."""
+        sid = secrets.token_hex(16)
+        with self.lock:
+            while len(self.sessions) >= MAX_SESSIONS:
+                del self.sessions[min(self.sessions, key=lambda s: self.sessions[s]["t"])]
+            self.sessions[sid] = {"q": 0, "t": time.monotonic(), "out": 0}
+            if self.thread is None:
+                self.thread = threading.Thread(target=self._run, daemon=True)
+                self.thread.start()
+        if self.joined.wait(10):
+            return sid
+        with self.lock:
+            self.sessions.pop(sid, None)
+        return None
+
+    def _alive(self):
+        """Убрать замолчавшие сеансы. Если никого не осталось — поток завершается."""
+        now = time.monotonic()
+        with self.lock:
+            if self.thread is not threading.current_thread():
+                return False  # этот поток уже сменил другой
+            for sid, s in list(self.sessions.items()):
+                if now - s["t"] > SESSION_IDLE:
+                    del self.sessions[sid]
+            quiet = min((now - s["t"] for s in self.sessions.values()), default=1e9)
+            alive = bool(self.sessions)
+            if not alive:
+                self.thread = None
+                self.joined.clear()
+        if quiet > HELD_IDLE:
+            self.mouse.release_all()
+        return alive
+
+    def _run(self):
+        while self._alive():
+            ws = None
+            try:
+                ws = WebSocket(self.url)
+                self._serve(ws)
+            except Exception as e:
+                log.warning("Быстрый канал: %s", e)
+                time.sleep(1)
+            finally:
+                if self.thread is threading.current_thread():
+                    self.joined.clear()
+                if ws:
+                    ws.close()
+        log.info("Быстрый канал закрыт")
+
+    def _push(self, ws, topic, event, payload, join=True):
+        self.ref += 1
+        msg = {"topic": topic, "event": event, "payload": payload, "ref": str(self.ref)}
+        if join:
+            msg["join_ref"] = "1"
+        ws.send(json.dumps(msg))
+
+    def _serve(self, ws):
+        ws.send(json.dumps({"topic": self.topic, "event": "phx_join", "ref": "1", "join_ref": "1", "payload": {
+            "config": {"broadcast": {"ack": False, "self": False}, "presence": {"key": ""},
+                       "postgres_changes": [], "private": False}}}))
+        beat = started = heard = time.monotonic()
+        while self._alive():
+            text = ws.recv(0.5)
+            now = time.monotonic()
+            if now - beat > HEARTBEAT:
+                self._push(ws, "phoenix", "heartbeat", {}, join=False)
+                beat = now
+            if text is None:
+                if not self.joined.is_set() and now - started > 10:
+                    raise ConnectionError("нет ответа сервера")
+                if now - heard > HEARTBEAT * 2 + 10:
+                    raise ConnectionError("связь пропала")
+                continue
+            heard = now
+            try:
+                m = json.loads(text)
+                event, payload = m.get("event"), m.get("payload") or {}
+            except (ValueError, AttributeError):
+                continue
+            if event == "phx_reply" and m.get("ref") == "1":
+                if payload.get("status") != "ok":
+                    raise ConnectionError("сервер отказал в канале")
+                self.joined.set()
+                log.info("Быстрый канал открыт")
+            elif event in ("phx_error", "phx_close") and m.get("topic") == self.topic:
+                raise ConnectionError("канал закрыт сервером")
+            elif event == "broadcast" and payload.get("event") == "p":
+                self._message(ws, payload.get("payload"))
+
+    # ---- сообщения телефона
+
+    def _message(self, ws, box):
+        p = unseal(self.keys, box)
+        if p is None or p.get("v") != 1 or p.get("d") != "phone":
+            return
+        q, events = p.get("q"), p.get("e")
+        with self.lock:
+            s = self.sessions.get(p.get("sid"))
+            if s is None or not isinstance(q, int) or q <= s["q"] or not isinstance(events, list):
+                return
+            s["q"], s["t"] = q, time.monotonic()
+        for ev in events[:MAX_EVENTS]:
+            try:
+                answer = self._event(ev, p["sid"])
+            except Exception as e:
+                log.warning("Быстрый канал, событие пропущено: %s", e)
+                continue
+            if answer:
+                s["out"] += 1
+                box = seal(self.keys, dict(answer, v=1, d="pc", sid=p["sid"], q=s["out"]))
+                self._push(ws, self.topic, "broadcast", {"type": "broadcast", "event": "c", "payload": box})
+
+    def _event(self, ev, sid):
+        kind, args = ev[0], ev[1:]
+        if self.dry and kind != "k":
+            log.info("[проба] %s", json.dumps(ev))
+        if kind == "m":                       # сдвиг курсора
+            self.mouse.move(_num(args[0], 4000), _num(args[1], 4000))
+        elif kind == "s":                     # прокрутка
+            self.mouse.scroll(_num(args[0], 4000), _num(args[1], 4000))
+        elif kind == "c" and args[0] in ("l", "r"):
+            self.mouse.click(args[0])
+        elif kind == "b" and args[0] in ("l", "r"):
+            self.mouse.button(args[0], bool(args[1]))
+        elif kind == "k":                     # «я ещё здесь»
+            return {"k": 1}
+        elif kind == "w":                     # список окон
+            return {"w": winctl.list_windows(self.dry)}
+        elif kind == "a":                     # действие с окном
+            ok, msg = winctl.window_action(args[0], args[1], self.dry)
+            log.info("Окно, %s → %s (%s)", args[1], "ок" if ok else "нет", msg)
+            return {"ok": ok, "msg": msg}
+        elif kind == "x":                     # телефон свернули или закрыли
+            with self.lock:
+                self.sessions.pop(sid, None)
+            self.mouse.release_all()
+        return None
