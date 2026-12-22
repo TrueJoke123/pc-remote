@@ -4,19 +4,32 @@ plugins {
 
 android {
     namespace 'kz.mypc.remote'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId 'kz.mypc.remote'
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.6'
+    }
+
+    // Постоянный ключ, чтобы новая версия ставилась поверх старой. Лежит вне репозитория.
+    if (project.hasProperty('keyFile')) {
+        signingConfigs {
+            own {
+                storeFile file(keyFile)
+                storePassword new File(keyFile + '.txt').text.trim()
+                keyAlias 'mypc'
+                keyPassword storePassword
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
+            if (project.hasProperty('keyFile')) signingConfig signingConfigs.own
         }
     }
 

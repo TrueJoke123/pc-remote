@@ -1,4 +1,5 @@
 // temps.js — страница «Температура»: сейчас, графики, итоги и уведомления о перегреве.
+const NATIVE = globalThis.MyPCPush;   // приложение из MyPC.apk: уведомления показывает само
 const NAMES = { cpu: "Процессор", gpu: "Видеокарта", disk: "Диск" };
 const SPAN = { h: "За час", d: "За сутки", w: "За неделю" };
 const NS = "http://www.w3.org/2000/svg";
@@ -133,17 +134,24 @@ export class TempView {
   // ---- уведомления
 
   problem() {
+    if (NATIVE) return "";
     const ios = /iPhone|iPad/.test(navigator.userAgent);
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-      return ios ? "На iPhone уведомления работают только с экрана «Домой»: откройте сайт в Safari, нажмите «Поделиться» → «На экран „Домой“» и запустите приложение оттуда."
-        : "Здесь уведомлений нет: так бывает в приложении из файла APK. Откройте truejoke123.github.io/pc-remote в Chrome, привяжите компьютер и включите уведомления там.";
+      return navigator.userAgent.includes("; wv)") ? "Эта версия приложения не умеет показывать уведомления. Установите новый MyPC.apk." : ios ? "На iPhone уведомления работают только с экрана «Домой»: откройте сайт в Safari, нажмите «Поделиться» → «На экран „Домой“» и запустите приложение оттуда."
+        : "Этот браузер не умеет показывать уведомления. Откройте страницу в Chrome.";
     }
     return Notification.permission === "denied" ? "Уведомления запрещены в настройках телефона. Разрешите их для «Мой ПК» и откройте приложение снова." : "";
   }
 
+  // {endpoint, p256dh, auth} или null
   async subscription() {
+    if (NATIVE) {
+      const s = JSON.parse(NATIVE.state());
+      return s.endpoint && s.allowed && s.vapid === this.push?.key ? s : null;
+    }
     const reg = await navigator.serviceWorker.getRegistration();
-    return reg ? reg.pushManager.getSubscription() : null;
+    const sub = Notification.permission === "granted" && (await reg?.pushManager.getSubscription());
+    return sub ? { endpoint: sub.endpoint, ...sub.toJSON().keys } : null;
   }
 
   async drawPush() {
@@ -154,7 +162,9 @@ export class TempView {
       const sub = await this.subscription().catch(() => null);
       const id = sub && [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.endpoint)))]
         .map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
-      this.on = !!id && !!this.push?.ids.includes(id) && Notification.permission === "granted";
+      this.on = !!id && !!this.push?.ids.includes(id);
+      // Телефон сменил адрес: сообщаем компьютеру новый
+      if (id && NATIVE && this.push && !this.on && this.told !== sub.endpoint && this.tell(sub)) this.told = sub.endpoint;
     }
     btn.textContent = this.on ? "Выключить" : "Включить";
     btn.classList.toggle("held", this.on);
@@ -169,7 +179,19 @@ export class TempView {
     try {
       if (this.on) {
         const sub = await this.subscription();
-        if (sub && this.send(["n", "off", sub.endpoint])) await sub.unsubscribe();
+        if (sub && this.send(["n", "off", sub.endpoint])) await forgetPush();
+        return;
+      }
+      if (NATIVE) {
+        const error = await new Promise((done) => {
+          addEventListener("native-push", (e) => done(e.detail), { once: true });
+          NATIVE.subscribe(this.push.key);
+        });
+        if (error) throw new Error(error);
+        const s = await this.subscription();
+        if (!s) throw new Error("разрешите уведомления для «Мой ПК» в настройках телефона");
+        this.told = s.endpoint;
+        if (!this.tell(s)) this.toast("Нет связи с компьютером, попробуйте ещё раз", "bad");
         return;
       }
       if ((await Notification.requestPermission()) !== "granted") return this.toast("Телефон не разрешил уведомления", "bad");
@@ -177,14 +199,17 @@ export class TempView {
       await (await reg.pushManager.getSubscription())?.unsubscribe(); // старая могла быть с другим ключом
       const raw = atob(this.push.key.replace(/-/g, "+").replace(/_/g, "/"));
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
-      const j = sub.toJSON();
-      if (!this.send(["n", "on", j.endpoint, j.keys.p256dh, j.keys.auth])) this.toast("Нет связи с компьютером, попробуйте ещё раз", "bad");
+      if (!this.tell({ endpoint: sub.endpoint, ...sub.toJSON().keys })) this.toast("Нет связи с компьютером, попробуйте ещё раз", "bad");
     } catch (e) {
       this.toast("Не удалось включить уведомления: " + e.message, "bad");
     } finally {
       this.busy = false;
       this.drawPush();
     }
+  }
+
+  tell(s) {
+    return this.send(["n", "on", s.endpoint, s.p256dh, s.auth]);
   }
 
   pushChanged(state) {
@@ -196,6 +221,7 @@ export class TempView {
 // Забыли компьютер — уведомления от него больше не нужны
 export async function forgetPush() {
   try {
+    if (NATIVE) return NATIVE.unsubscribe();
     const reg = await navigator.serviceWorker.getRegistration();
     await (await reg?.pushManager?.getSubscription())?.unsubscribe();
   } catch {}

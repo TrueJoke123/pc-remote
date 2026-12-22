@@ -4,9 +4,12 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -23,9 +26,11 @@ public class MainActivity extends Activity {
     private static final String HOME = "https://truejoke123.github.io/pc-remote/";
     private static final String ORIGIN = "https://truejoke123.github.io";
     private static final int CAMERA_REQUEST = 1;
+    private static final int NOTIFY_REQUEST = 2;
 
     private WebView web;
     private PermissionRequest pendingCamera;
+    private String pendingPush;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,6 +47,26 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
+
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+
+        // Уведомления: страница просит, телефон подписывается. Чужие страницы сюда не попадают, их открывает браузер.
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public String state() {
+                return Push.state(MainActivity.this).toString();
+            }
+
+            @JavascriptInterface
+            public void subscribe(String vapid) {
+                runOnUiThread(() -> askPush(vapid));
+            }
+
+            @JavascriptInterface
+            public void unsubscribe() {
+                runOnUiThread(() -> Push.unsubscribe(MainActivity.this));
+            }
+        }, "MyPCPush");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -91,6 +116,20 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void askPush(String vapid) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            pendingPush = vapid;
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, NOTIFY_REQUEST);
+            return;
+        }
+        Push.subscribe(this, vapid, this::pushDone);
+    }
+
+    private void pushDone(String error) {
+        String detail = org.json.JSONObject.quote(error == null ? "" : error);
+        web.evaluateJavascript("dispatchEvent(new CustomEvent('native-push',{detail:" + detail + "}))", null);
+    }
+
     private String startUrl(Intent intent) {
         if (intent != null && intent.getData() != null) {
             String u = intent.getData().toString();
@@ -110,6 +149,11 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == NOTIFY_REQUEST) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) askPush(pendingPush);
+            else pushDone("разрешите уведомления для «Мой ПК» в настройках телефона");
+            return;
+        }
         if (requestCode != CAMERA_REQUEST || pendingCamera == null) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
             pendingCamera.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
