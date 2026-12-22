@@ -45,9 +45,23 @@
   <!-- 3. Ввести PIN -->
   <section id="scr-unlock" class="screen" hidden>
     <h1 id="unlock-title">Мой ПК</h1>
-    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="PIN-код">
-    <button id="btn-unlock" class="wide">Открыть</button>
+    <p class="muted">Введите PIN-код</p>
+    <div id="pin-dots" class="pin-dots" role="status" aria-label="Введено цифр: 0"></div>
     <p id="unlock-err" class="err"></p>
+    <div id="keypad" class="keypad">
+      <button data-key="1">1</button>
+      <button data-key="2">2</button>
+      <button data-key="3">3</button>
+      <button data-key="4">4</button>
+      <button data-key="5">5</button>
+      <button data-key="6">6</button>
+      <button data-key="7">7</button>
+      <button data-key="8">8</button>
+      <button data-key="9">9</button>
+      <button id="btn-unlock" class="key-ok" aria-label="Открыть">✓</button>
+      <button data-key="0">0</button>
+      <button data-key="del" class="key-del" aria-label="Стереть">⌫</button>
+    </div>
     <button id="btn-forget2" class="link">Отвязать компьютер</button>
   </section>
 

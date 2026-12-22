@@ -103,3 +103,19 @@ summary { color: var(--muted); }
 .app-tools { display: flex; }
 .app-tools button { background: none; width: 44px; font-size: 18px; border-radius: 0; }
 .toast { z-index: 20; bottom: calc(84px + env(safe-area-inset-bottom)); }
+
+/* Ввод PIN: точки и цифры сразу на экране */
+#scr-unlock { min-height: calc(100vh - 48px); display: flex; flex-direction: column; align-items: center;
+  justify-content: center; text-align: center; }
+.pin-dots { display: flex; gap: 14px; justify-content: center; margin: 14px 0 4px; min-height: 16px; }
+.pin-dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted); }
+.pin-dots i.full { background: var(--accent); border-color: var(--accent); }
+.pin-dots.shake { animation: shake 0.35s; }
+@keyframes shake { 25% { transform: translateX(-10px); } 50% { transform: translateX(8px); } 75% { transform: translateX(-5px); } }
+.keypad { display: grid; grid-template-columns: repeat(3, 76px); gap: 16px 22px; justify-content: center; }
+.keypad button { width: 76px; height: 76px; border-radius: 50%; font-size: 30px; background: var(--card);
+  touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.keypad button:active { background: var(--btn); }
+.keypad .key-del { background: none; font-size: 24px; }
+.keypad .key-ok { background: var(--accent); color: #0b1220; }
+.keypad .key-ok.unused { visibility: hidden; }

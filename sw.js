@@ -1,6 +1,6 @@
 // sw.js — чтобы приложение открывалось как обычное, даже при слабой сети.
 // После изменения файлов увеличьте номер версии, иначе телефон покажет старые.
-const VERSION = "pcr-4";
+const VERSION = "pcr-5";
 const FILES = ["./", "index.html", "app.js", "proto.js", "live.js", "touchpad.js", "app.css", "manifest.webmanifest", "icon-192.png", "icon-512.png", "jsqr.js"];
 
 self.addEventListener("install", (e) => {

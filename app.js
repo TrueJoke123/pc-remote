@@ -154,7 +154,7 @@ $("btn-setpin").onclick = async () => {
   $("btn-setpin").disabled = true;
   try {
     const box = await P.lockSecret(newPair.k, a);
-    localStorage.setItem(STORE, JSON.stringify({ v: 2, name: newPair.n, server: newPair.s, key: newPair.a, box }));
+    localStorage.setItem(STORE, JSON.stringify({ v: 2, name: newPair.n, server: newPair.s, key: newPair.a, box, len: a.length }));
     localStorage.removeItem(FAILS);
     const p = newPair;
     newPair = null;
@@ -174,30 +174,73 @@ function failsState() {
   }
 }
 
+let pinText = "";        // набранные цифры
+let checking = false;
+
+// Длину PIN запоминаем при первом верном вводе, чтобы дальше открывать без кнопки ✓.
+function drawPin() {
+  const len = loadStore()?.len || 0;
+  const n = Math.max(len || 4, pinText.length);
+  $("pin-dots").replaceChildren(...Array.from({ length: n }, (_, i) => {
+    const d = document.createElement("i");
+    if (i < pinText.length) d.className = "full";
+    return d;
+  }));
+  $("pin-dots").setAttribute("aria-label", "Введено цифр: " + pinText.length);
+  $("btn-unlock").classList.toggle("unused", len > 0);
+  $("btn-unlock").disabled = len > 0 || pinText.length < 4;
+}
+
+function pinKey(key) {
+  if (checking || $("scr-unlock").hidden) return;
+  if (key === "del") pinText = pinText.slice(0, -1);
+  else if (pinText.length < 12) pinText += key;
+  $("unlock-err").textContent = "";
+  drawPin();
+  if (pinText.length === loadStore()?.len) tryUnlock();
+}
+
+function wrongPin(text) {
+  pinText = "";
+  drawPin();
+  $("unlock-err").textContent = text;
+  const dots = $("pin-dots");
+  dots.classList.remove("shake");
+  void dots.offsetWidth; // перезапустить дрожание
+  dots.classList.add("shake");
+  if (navigator.vibrate) navigator.vibrate(80);
+}
+
 async function tryUnlock() {
+  if (checking || pinText.length < 4) return;
   const st = loadStore();
   if (!st) return show("welcome");
   const f = failsState();
   const wait = Math.ceil((f.until - Date.now()) / 1000);
-  if (wait > 0) return ($("unlock-err").textContent = `Слишком много попыток. Подождите ${wait} с.`);
-  $("btn-unlock").disabled = true;
-  const secret = await P.unlockSecret(st.box, $("pin").value);
-  $("btn-unlock").disabled = false;
-  $("pin").value = "";
+  if (wait > 0) return wrongPin(`Слишком много попыток. Подождите ${wait} с.`);
+  checking = true;
+  const secret = await P.unlockSecret(st.box, pinText);
+  checking = false;
   if (!secret) {
     f.n += 1;
     if (f.n >= 5) f.until = Date.now() + 30000 * 2 ** Math.min(f.n - 5, 6); // 30 с, 1 мин, 2 мин…
     localStorage.setItem(FAILS, JSON.stringify(f));
-    $("unlock-err").textContent = "Неверный PIN.";
-    return;
+    return wrongPin("Неверный PIN.");
   }
   localStorage.removeItem(FAILS);
-  $("unlock-err").textContent = "";
+  if (st.len !== pinText.length) localStorage.setItem(STORE, JSON.stringify({ ...st, len: pinText.length }));
+  pinText = "";
   await openMain(secret, st.server, st.key, st.name);
 }
 
 $("btn-unlock").onclick = tryUnlock;
-$("pin").addEventListener("keydown", (e) => e.key === "Enter" && tryUnlock());
+for (const b of document.querySelectorAll("[data-key]")) b.onclick = () => pinKey(b.dataset.key);
+document.addEventListener("keydown", (e) => {   // обычная клавиатура тоже работает
+  if ($("scr-unlock").hidden) return;
+  if (/^\d$/.test(e.key)) pinKey(e.key);
+  else if (e.key === "Backspace") pinKey("del");
+  else if (e.key === "Enter" && e.target.tagName !== "BUTTON") tryUnlock();
+});
 
 function lockApp() {
   keys = null;
@@ -205,6 +248,9 @@ function lockApp() {
   const st = loadStore();
   if (!st) return show("welcome");
   $("unlock-title").textContent = st.name;
+  $("unlock-err").textContent = "";
+  pinText = "";
+  drawPin();
   show("unlock");
 }
 
