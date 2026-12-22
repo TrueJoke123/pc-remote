@@ -24,7 +24,7 @@ const secret = P.b64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
 const dir = mkdtempSync(join(tmpdir(), "pcr-"));
 const cfgPath = join(dir, "config.json");
 writeFileSync(cfgPath, JSON.stringify({ server: SERVER, key: KEY, secret, pc_name: "Тестовый ПК", shutdown_delay: 60,
-  allow: ["ping", "lock", "mute", "vol_up", "vol_down", "media_play", "media_next", "media_prev", "screen_off", "sleep", "shutdown", "cancel"] }));
+  allow: ["ping", "lock", "mute", "vol_up", "vol_down", "media_play", "media_next", "media_prev", "screen_off", "standby", "wake", "sleep", "shutdown", "cancel"] }));
 
 const server = spawn(PY, ["-I", join(root, "tests/mock_supabase.py"), String(PORT)], { stdio: "inherit" });
 await sleep(700);
@@ -85,6 +85,14 @@ try {
 
   const lock = await cmd(P.makeCommand("lock"));
   check("lock: «Экран заблокирован»", lock.reply && lock.reply.msg === "Экран заблокирован");
+
+  const sb = await cmd(P.makeCommand("standby"));
+  check("ожидание включается", sb.reply?.ok && sb.reply.msg.includes("ждёт команд"));
+  const [r2] = await rpc("relay_state_get", { p_topic: keys.replyTopic });
+  const s2 = await P.verifyMessage(keys, r2.body);
+  check("телефон видит «В ожидании»", s2.w === 1 && describe(s2, r2.age).title === "В ожидании" && describe(s2, 300).title !== "В ожидании");
+  const wk = await cmd(P.makeCommand("wake"));
+  check("разбудить: ответ пришёл", wk.reply?.ok === true);
 
   const vol = await cmd(P.makeCommand("vol_up"));
   check("vol_up: вернул громкость", vol.reply && typeof vol.reply.info?.volume === "number");

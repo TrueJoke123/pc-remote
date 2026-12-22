@@ -42,7 +42,7 @@ check("вывод: виновник назван верно", verdict(load(90, 5
 try {
   await until(() => log.includes("Подключено"));
   const saved = JSON.parse(readFileSync(cfgPath, "utf8"));
-  check("старый config.json: добавлена только команда live", saved.allow.join() === "ping,live,camera,screen" && saved.secret === secret);
+  check("старый config.json: добавлены новые команды", saved.allow.join() === "ping,live,camera,screen,standby,wake" && saved.secret === secret);
 
   const keys = await P.deriveKeys(secret);
   const rpc = async (name, args) => (await fetch(`${SERVER}/rest/v1/rpc/${name}`, {

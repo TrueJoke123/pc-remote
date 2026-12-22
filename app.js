@@ -451,7 +451,8 @@ for (const btn of document.querySelectorAll("[data-cmd]")) {
     const cmd = btn.dataset.cmd;
     if (btn.classList.contains("danger")) {
       const label = btn.querySelector("span").textContent.toLowerCase();
-      if (!confirm(`Точно «${label}» на компьютере «${pcName}»?`)) return;
+      const note = cmd === "sleep" ? " Разбудить с телефона не получится, для этого есть «Ожидание»." : "";
+      if (!confirm(`Точно «${label}» на компьютере «${pcName}»?${note}`)) return;
     }
     send(cmd, false, btn);
   });

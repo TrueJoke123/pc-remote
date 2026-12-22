@@ -34,6 +34,7 @@ class Awake:
         self.app = self.process = None   # за какой программой следим
         self.on = False
         self.request = None
+        self.waiting = None              # просьба не спать для режима ожидания
         if not self.dry:
             self.k32 = k = ctypes.WinDLL("kernel32", use_last_error=True)
             k.PowerCreateRequest.restype = wintypes.HANDLE
@@ -80,7 +81,9 @@ class Awake:
                         return False, "За этой программой Windows следить не даёт"
             elif mode != "on":
                 return False, "Неизвестный режим"
-            if not self.on and not self._hold():
+            if not self.on:
+                self.request = self._hold("не давать уснуть")
+            if not self.on and not self.request:
                 if process:
                     self.k32.CloseHandle(process)
                 return False, "Windows не разрешила"
@@ -94,19 +97,34 @@ class Awake:
             log.info(text)
             return True, text
 
-    def _hold(self):
+    def standby(self, on):
+        """Режим ожидания: экран гаснет, а компьютер не спит и слушает телефон. Вернёт, удалось ли."""
+        with self.lock:
+            if on:
+                self.waiting = self.waiting or self._hold("ожидание команд")
+                return bool(self.waiting)
+            self._release(self.waiting)
+            self.waiting = None
+            return True
+
+    def _hold(self, why):
         if self.dry:
             return True
-        reason = _Reason(0, 1, "«Мой ПК»: не давать уснуть, включено с телефона")
+        reason = _Reason(0, 1, "«Мой ПК»: %s, включено с телефона" % why)
         h = self.k32.PowerCreateRequest(ctypes.byref(reason))
         if not h or h == wintypes.HANDLE(-1).value:
-            return False
+            return None
         if not self.k32.PowerSetRequest(h, REQUESTS[0]):
             self.k32.CloseHandle(h)
-            return False
+            return None
         self.k32.PowerSetRequest(h, REQUESTS[1])
-        self.request = h
-        return True
+        return h
+
+    def _release(self, h):
+        if h and not self.dry:
+            for r in REQUESTS:
+                self.k32.PowerClearRequest(h, r)
+            self.k32.CloseHandle(h)
 
     def _forget(self):
         if self.process:
@@ -117,11 +135,8 @@ class Awake:
         if not self.on:
             return
         self.on = False
-        if self.request:
-            for r in REQUESTS:
-                self.k32.PowerClearRequest(self.request, r)
-            self.k32.CloseHandle(self.request)
-            self.request = None
+        self._release(self.request)
+        self.request = None
         self._forget()
         log.info("Компьютеру снова можно спать: %s", why)
 

@@ -79,6 +79,8 @@ ALL_COMMANDS = {
     "media_next": ("Следующий трек", False),
     "media_prev": ("Предыдущий трек", False),
     "screen_off": ("Погасить монитор", False),
+    "standby":    ("Ожидание: заблокировать, погасить экран, но не спать", False),
+    "wake":       ("Разбудить: включить экран", False),
     "sleep":      ("Спящий режим", True),
     "shutdown":   ("Выключить ПК (через задержку)", True),
     "restart":    ("Перезагрузить ПК (через задержку)", True),
@@ -125,7 +127,7 @@ def default_config():
         "secret": "",
         "shutdown_delay": 60,
         "allow": list(ALL_COMMANDS.keys()),
-        "allow_v": 4,
+        "allow_v": 5,
     }
 
 
@@ -136,11 +138,11 @@ def load_config():
             saved = json.load(f)
         cfg.update(saved)
         old = saved.get("allow_v", 1)
-        if "allow" in saved and old < 4:
+        if "allow" in saved and old < 5:
             # файл от прежней версии: один раз добавляем новые команды, дальше список меняет только хозяин
-            new = ["live", "camera", "screen"][old - 1:]
+            new = ["live", "camera", "screen", "standby", "wake"][old - 1:]
             cfg["allow"] = [c for c in saved["allow"] if c not in new] + new
-            cfg["allow_v"] = 4
+            cfg["allow_v"] = 5
             save_config(cfg)
     if not cfg.get("secret"):
         cfg["secret"] = new_secret()
@@ -385,6 +387,26 @@ def fall_asleep():
     ctypes.windll.powrprof.SetSuspendState(0, 1, 0)
 
 
+def standby(on):
+    ok = LIVE.status.awake.standby(on)
+    if ok and POWER:
+        POWER.standby(on)
+    return ok
+
+
+def lock_changed(locked):
+    POWER.locked(locked)
+    if locked is False:
+        standby(False)             # хозяин вошёл в Windows: ожидание больше не нужно
+
+
+def light_up():
+    """Включить погашенный экран: просьба к Windows и крошечное движение мыши."""
+    ctypes.windll.kernel32.SetThreadExecutionState(2)      # ES_DISPLAY_REQUIRED
+    for dx in (1, -1):
+        ctypes.windll.user32.mouse_event(1, dx, 0, 0, 0)
+
+
 def going(kind):
     if POWER:
         POWER.next = kind
@@ -416,7 +438,21 @@ def execute(cmd, cfg):
         if not DRY_RUN:
             later(1, lambda: ctypes.windll.user32.PostMessageW(0xFFFF, 0x0112, 0xF170, 2))
         return True, "Монитор гаснет", None
+    if cmd == "standby":
+        # Гасить экран самим нельзя: новые ноутбуки от этого сразу засыпают. На экране блокировки
+        # Windows гасит его сама примерно через полминуты.
+        if not standby(True):
+            return False, "Windows не разрешила режим ожидания", None
+        if not DRY_RUN:
+            ctypes.windll.user32.LockWorkStation()
+        battery = LIVE.status.awake._on_battery()
+        return True, "Компьютер ждёт команд" + (". От батареи он всё же может уснуть" if battery else ""), None
+    if cmd == "wake":
+        if not DRY_RUN:
+            light_up()
+        return True, "Экран включён", None
     if cmd == "sleep":
+        standby(False)
         if not DRY_RUN:
             later(3, fall_asleep)
         return True, "Компьютер засыпает", None
@@ -511,7 +547,7 @@ def listen(cfg, keys):
     POWER = power.Power(lambda s, timeout: publish_state(cfg, keys, s, timeout), stats.is_locked(), DRY_RUN)
     if "ping" in cfg.get("allow", []):
         POWER.start()
-    stats.watch_lock(POWER.locked)
+    stats.watch_lock(lock_changed)
     guard = Guard()
     after = None      # номер последнего прочитанного письма
     backoff = 2

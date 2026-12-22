@@ -32,7 +32,7 @@ class Power:
     def __init__(self, send, locked=None, dry=False):
         self.send, self.dry = send, dry
         now = int(time.time())
-        self.state = {"p": "on", "l": locked, "s": 1, "lt": now, "st": now}
+        self.state = {"p": "on", "l": locked, "s": 1, "lt": now, "st": now, "w": 0}
         self.next = None          # что попросил телефон: "off" или "restart"
         self.hold = 0             # до этого момента «спит» не меняем на «включён»
         self.failed = False
@@ -51,6 +51,11 @@ class Power:
 
     def display(self, value):     # 0 — погашен, 1 — горит, 2 — притушен
         self._change("s", "st", value)
+
+    def standby(self, on):        # режим ожидания: не спим и ждём команд
+        if self.state["w"] != int(on):
+            self.state["w"] = int(on)
+            self.wake.set()
 
     def _change(self, key, since, value):
         if self.state[key] != value:

@@ -18,11 +18,12 @@ export function describe(s, age, now = Date.now() / 1000) {
       : say("Перезагружен", "none", "restart", last, "В Windows ещё никто не вошёл, поэтому управлять нельзя.");
   }
   if (s.p === "out") return say("Выполнен выход из Windows", "none", "key", last, "Управлять можно после входа в Windows.");
-  if (s.p === "sleep") return say("Спит", "wait", "sleep", last, "Чтобы управлять, разбудите его на месте.");
+  if (s.p === "sleep") return say("Спит", "wait", "sleep", last, "С телефона не разбудить: нажмите клавишу на компьютере. Чтобы такого не было, выбирайте «Ожидание».");
   if (age > STALE) {
-    if (s.s === 0) return say("Спит", "wait", "sleep", last, "Экран погас, потом компьютер перестал отвечать. Разбудить его можно на месте.");
+    if (s.s === 0) return say("Спит", "wait", "sleep", last, "Экран погас, потом компьютер перестал отвечать. Разбудить можно только на месте.");
     return say("Не отвечает", "off", "ping", last, "Пропал интернет, компьютер резко выключился или закрыта программа MyPC.");
   }
+  if (s.w) return say("В ожидании", "on", "awake", since(s.lt, now), "Заблокирован, но не спит: управлять можно.");
   if (s.l && s.s === 0) return say("Заблокирован, экран выключен", "on", "lock", since(Math.max(s.lt, s.st), now));
   if (s.l) return say("Заблокирован", "on", "lock", since(s.lt, now));
   if (s.s === 0) return say("Включён, экран выключен", "on", "screen-off", since(s.st, now));
