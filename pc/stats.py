@@ -48,7 +48,7 @@ class _Pdh:
     PATHS = {"gpu": r"\GPU Engine(*)\Utilization Percentage", "vram": r"\GPU Adapter Memory(*)\Dedicated Usage",
              "idle": r"\PhysicalDisk(_Total)\% Idle Time"}
 
-    def __init__(self):
+    def __init__(self, paths=None):
         self.dll = ctypes.WinDLL("pdh")
         self.dll.PdhAddEnglishCounterW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_size_t, ctypes.c_void_p]
         self.dll.PdhCollectQueryData.argtypes = [ctypes.c_void_p]
@@ -57,7 +57,7 @@ class _Pdh:
         self.query = ctypes.c_void_p()
         self.dll.PdhOpenQueryW(None, 0, ctypes.byref(self.query))
         self.counters = {}
-        for key, path in self.PATHS.items():
+        for key, path in (paths or self.PATHS).items():
             h = ctypes.c_void_p()
             if self.dll.PdhAddEnglishCounterW(self.query, path, 0, ctypes.byref(h)) == 0:
                 self.counters[key] = h
@@ -389,21 +389,23 @@ class Status:
     def __init__(self, emit, log_path, dry=False):
         self.awake = awake.Awake(dry)
         self.emit, self.log_path = emit, log_path
-        self.load = None
+        self.load = self.temps = self.push = None      # температуру и уведомления подключает live.py
         self.busy = set()
 
-    def ask(self, sid, kind):
-        if kind in self.busy or kind not in ("load", "app", "pc"):
+    def ask(self, sid, kind, arg=None):
+        if kind in self.busy or kind not in ("load", "temp", "app", "pc"):
             return
         self.busy.add(kind)
-        threading.Thread(target=self._answer, args=(sid, kind), daemon=True).start()
+        threading.Thread(target=self._answer, args=(sid, kind, arg), daemon=True).start()
 
-    def _answer(self, sid, kind):
+    def _answer(self, sid, kind, arg):
         try:
             if kind == "app":
                 data = app_journal(self.log_path)
             elif not IS_WIN:
                 raise RuntimeError("доступно только на Windows")
+            elif kind == "temp":
+                data = dict(self.temps.view(arg if isinstance(arg, str) else "h"), push=self.push.state())
             elif kind == "pc":
                 data = pc_journal(self.log_path)
             else:

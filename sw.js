@@ -1,7 +1,7 @@
 // sw.js — чтобы приложение открывалось как обычное, даже при слабой сети.
 // После изменения файлов увеличьте номер версии, иначе телефон покажет старые.
-const VERSION = "pcr-9";
-const FILES = ["./", "index.html", "app.js", "proto.js", "live.js", "touchpad.js", "camera.js", "screen.js", "status.js", "pcstate.js", "app.css", "manifest.webmanifest", "icon-192.png", "icon-512.png", "jsqr.js"];
+const VERSION = "pcr-10";
+const FILES = ["./", "index.html", "app.js", "proto.js", "live.js", "touchpad.js", "camera.js", "screen.js", "status.js", "temps.js", "pcstate.js", "app.css", "manifest.webmanifest", "icon-192.png", "icon-512.png", "jsqr.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -29,4 +29,19 @@ self.addEventListener("fetch", (e) => {
       })
       .catch(() => caches.match(e.request, { ignoreSearch: true }))
   );
+});
+
+// Уведомление от компьютера. Браузер уже расшифровал его ключом этого телефона.
+self.addEventListener("push", (e) => {
+  let m = {};
+  try { m = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(m.title || "Мой ПК", {
+    body: [m.body, m.pc].filter(Boolean).join("\n"), tag: m.tag, renotify: !!m.tag, icon: "icon-192.png",
+    timestamp: m.t ? m.t * 1000 : Date.now(),
+  }));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window" }).then((all) => (all[0] ? all[0].focus() : self.clients.openWindow("./"))));
 });

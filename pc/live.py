@@ -27,7 +27,9 @@ import time
 import urllib.parse
 
 import camera
+import push
 import stats
+import temps
 import winctl
 
 log = logging.getLogger("pc-remote")
@@ -221,6 +223,9 @@ class Live:
         self.outbox = queue.Queue()      # сообщения от окна камеры, отправляет их только поток канала
         self.camera = camera.Camera(lambda sid, msg: self.outbox.put((sid, msg)), dry)
         self.status = stats.Status(lambda sid, msg: self.outbox.put((sid, msg)), log_path, dry)
+        folder = os.path.dirname(log_path)
+        self.push = self.status.push = push.Push(folder, cfg["secret"], cfg.get("pc_name", ""), dry)
+        self.temps = self.status.temps = temps.Watch(folder, self.push.notify, dry)
         self.follow = None               # сеанс, которому нужно место курсора (экран увеличен)
         self.cursor = (0.0, None)        # когда и какое место отправили
         self.screen_allowed = "screen" in cfg.get("allow", [])
@@ -385,10 +390,13 @@ class Live:
         elif kind == "w":                     # список окон
             return {"w": winctl.list_windows(self.dry)}
         elif kind == "i":                     # нагрузка и журналы
-            self.status.ask(sid, args[0])
+            self.status.ask(sid, *args[:2])
         elif kind == "z":                     # не давать уснуть
             ok, msg = self.status.awake.set(args[0], args[1] if len(args) > 1 else None)
             return {"ok": ok, "msg": msg, "aw": self.status.awake.state()}
+        elif kind == "n":                     # уведомления на этот телефон
+            ok, msg = self.push.add(*args[1:4]) if args[0] == "on" else self.push.remove(args[1])
+            return {"ok": ok, "msg": msg, "push": self.push.state()}
         elif kind == "a":                     # действие с окном
             ok, msg = winctl.window_action(args[0], args[1], self.dry)
             log.info("Окно, %s → %s (%s)", args[1], "ок" if ok else "нет", msg)

@@ -201,3 +201,22 @@ summary { color: var(--muted); padding: 10px 0; }
 .awake select { flex: 1; min-width: 0; min-height: 46px; background: var(--btn); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font: inherit; font-size: 16px; }
 .awake-btn { padding: 8px 14px; font-size: 15px; }
 .awake-text { margin: 8px 2px 0; font-size: 13px; }
+
+.t-now { font-size: 20px; }
+.t-chart { display: block; width: 100%; margin: 6px 0; touch-action: pan-y; }
+.t-grid { stroke: var(--line); stroke-width: 1; }
+.t-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.t-dot { fill: var(--accent); }
+.t-band { fill: var(--accent); opacity: 0.25; }
+.t-limit { stroke: var(--bad); stroke-width: 1; stroke-dasharray: 4 3; }
+.t-cross { stroke: var(--text); stroke-width: 1; }
+.t-label { fill: var(--dim); font-size: 10px; }
+.t-fans, .t-key { margin: 6px 2px; font-size: 13px; }
+.t-key i { display: inline-block; width: 16px; margin: 0 6px 3px 0; vertical-align: middle; }
+.t-key i + i, .t-key .k-band, .t-key .k-limit { margin-left: 12px; }
+.k-line { border-top: 2px solid var(--accent); }
+.k-band { height: 8px; background: var(--accent); opacity: 0.35; }
+.k-limit { border-top: 1px dashed var(--bad); }
+.awake-row { align-items: center; }
+.push-text { flex: 1; margin: 0; font-size: 13px; }
+#tab-status [data-page] { flex: 1 1 auto; width: auto; min-width: 0; padding-left: 4px; padding-right: 4px; font-size: clamp(12px, 3.5vw, 14px); }

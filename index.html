@@ -200,6 +200,7 @@
     <div id="tab-status" class="pane" hidden>
       <div class="seg">
         <button data-page="load" class="sel">Нагрузка</button>
+        <button data-page="temp">Температура</button>
         <button data-page="pc">Ноутбук</button>
         <button data-page="app">Приложение</button>
       </div>
@@ -222,6 +223,26 @@
           <button data-sort="g">Видеокарта</button>
         </div>
         <div class="st-top"></div>
+      </div>
+      <div class="st-temp" hidden>
+        <div class="seg small">
+          <button data-range="h" class="sel">Час</button>
+          <button data-range="d">Сутки</button>
+          <button data-range="w">Неделя</button>
+        </div>
+        <p class="t-verdict st-verdict"></p>
+        <div class="t-cards"></div>
+        <p class="t-fans muted"></p>
+        <p class="t-key muted"><i class="k-line"></i>среднее <i class="k-band"></i>до максимума <i class="k-limit"></i>норма</p>
+        <h3>Уведомления о перегреве</h3>
+        <div class="awake">
+          <div class="awake-row">
+            <p class="push-text muted"></p>
+            <button class="push-btn awake-btn">Включить</button>
+          </div>
+        </div>
+        <h3>Когда перегревался</h3>
+        <div class="t-events"></div>
       </div>
       <div class="st-log" hidden></div>
     </div>

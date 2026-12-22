@@ -5,6 +5,7 @@ import { initTouchpad } from "./touchpad.js";
 import { CameraView } from "./camera.js";
 import { ScreenView, initKeyboard } from "./screen.js";
 import { StatusView } from "./status.js";
+import { forgetPush } from "./temps.js";
 import { describe } from "./pcstate.js";
 
 const STORE = "pcr-v2";          // где хранится привязка (ключ зашифрован PIN-кодом)
@@ -272,6 +273,7 @@ function lockApp() {
 function forget() {
   if (!confirm("Отвязать компьютер от этого телефона? Чтобы вернуть, понадобится снова QR-код.")) return;
   localStorage.removeItem(STORE);
+  forgetPush();
   localStorage.removeItem(FAILS);
   lockApp();
 }
@@ -504,6 +506,7 @@ function makeLive(secret) {
       if (Array.isArray(p.p)) screen.cursor(p.p);
       if (p.st) status.receive(p.st);
       if (p.aw) status.drawAwake(p.aw);
+      if (p.push) status.temps.pushChanged(p.push);
       if (typeof p.msg === "string") toast(p.msg, p.ok ? "ok" : "bad");
     },
   });
@@ -578,7 +581,7 @@ window.visualViewport?.addEventListener("resize", () => {
   $("scr-main").style.bottom = (cut > 80 ? cut : 0) + "px";
 });
 
-const status = new StatusView({ root: $("tab-status"), send: push, isOpen: () => tab === "status" && !document.hidden });
+const status = new StatusView({ root: $("tab-status"), send: push, isOpen: () => tab === "status" && !document.hidden, toast });
 
 let shownWindows = "";
 function renderWindows(list) {

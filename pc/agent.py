@@ -46,7 +46,7 @@ import live
 import power
 import stats
 
-VERSION = "1.5"
+VERSION = "1.6"
 FROZEN = getattr(sys, "frozen", False)  # True, если это собранный MyPC.exe
 HERE = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
 RES = getattr(sys, "_MEIPASS", HERE)     # где лежат вложенные файлы (qrcode.js)
@@ -547,6 +547,7 @@ def listen(cfg, keys):
     POWER = power.Power(lambda s, timeout: publish_state(cfg, keys, s, timeout), stats.is_locked(), DRY_RUN)
     if "ping" in cfg.get("allow", []):
         POWER.start()
+    LIVE.temps.start()
     stats.watch_lock(lock_changed)
     guard = Guard()
     after = None      # номер последнего прочитанного письма

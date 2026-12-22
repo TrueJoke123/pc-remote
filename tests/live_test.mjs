@@ -107,6 +107,11 @@ try {
   check("текст и клавиши доходят, слишком длинный текст отброшен", await until(() => log.includes('["y", "format"]')) &&
     log.includes('["t", "\\u041f') && log.includes("неверный текст"));
 
+  live.push(["i", "temp", "h"]);
+  check("температура приходит вместе с ключом уведомлений", await until(() => got.some((m) => m.st?.t === "temp" && m.st.d?.s.cpu.now === 61 && m.st.d.push.key.length === 87)));
+  live.push(["n", "on", "https://example.com/x", "AA", "AA"]);
+  check("чужой адрес уведомлений отклонён", await until(() => got.some((m) => m.ok === false && m.msg?.includes("не подходит"))));
+
   await sleep(100);
   log = "";
   for (let i = 0; i < 50; i++) { live.push(["m", 2, -1]); await sleep(5); }

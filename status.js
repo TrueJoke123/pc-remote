@@ -1,4 +1,6 @@
 // status.js — вкладка «Состояние»: нагрузка компьютера, самые тяжёлые программы и журналы.
+import { TempView } from "./temps.js";
+
 const GB = 2 ** 30;
 const num = (x, d = 1) => x.toFixed(d).replace(".", ",");
 const size = (b) => (b >= GB ? num(b / GB) + " ГБ" : Math.round(b / 2 ** 20) + " МБ");
@@ -45,7 +47,7 @@ const day = (t) => new Date(t * 1000).toLocaleDateString("ru", { day: "numeric",
 const time = (t) => new Date(t * 1000).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
 
 export class StatusView {
-  constructor({ root, send, isOpen }) {
+  constructor({ root, send, isOpen, toast }) {
     Object.assign(this, { send, isOpen });
     this.q = (s) => root.querySelector(s);
     this.page = "load";
@@ -53,21 +55,24 @@ export class StatusView {
     for (const b of root.querySelectorAll("[data-page]")) b.onclick = () => this.show(b.dataset.page);
     for (const b of root.querySelectorAll("[data-sort]")) b.onclick = () => { this.sort = b.dataset.sort; this.draw(); };
     this.root = root;
+    this.temps = new TempView({ root, send, toast, ask: () => this.ask() });
     this.windows([]);
     this.q(".awake-btn").onclick = () => {
       const [mode, value] = this.q(".awake select").value.split(":");
       this.send(this.awake?.on ? ["z", "off"] : value ? ["z", mode, Number(value)] : ["z", mode]);
     };
     setInterval(() => this.page === "load" && this.ask(), 3000);
+    setInterval(() => this.page === "temp" && this.ask(), 10000);
   }
 
   show(page) {
     this.page = page;
     for (const b of this.root.querySelectorAll("[data-page]")) b.classList.toggle("sel", b.dataset.page === page);
     this.q(".st-load").hidden = page !== "load" || !this.data;
-    this.q(".st-log").hidden = page === "load";
+    this.q(".st-temp").hidden = page !== "temp" || !this.temps.push;
+    this.q(".st-log").hidden = page === "load" || page === "temp";
     this.q(".st-log").replaceChildren();
-    this.note(page === "load" && this.data ? "" : "Загружаю…");
+    this.note((page === "load" && this.data) || (page === "temp" && this.temps.push) ? "" : "Загружаю…");
     this.ask();
   }
 
@@ -99,7 +104,7 @@ export class StatusView {
   }
 
   ask() {
-    if (!this.isOpen() || !this.send(["i", this.page])) return;
+    if (!this.isOpen() || !this.send(this.page === "temp" ? ["i", "temp", this.temps.range] : ["i", this.page])) return;
     this.wait ||= setTimeout(() => {
       this.wait = 0;
       this.note("Компьютер не прислал данные. Возможно, на нём старая версия MyPC.");
@@ -116,7 +121,10 @@ export class StatusView {
     this.reset();
     if (m.err) return this.note(m.err);
     this.note("");
-    if (m.t === "load") {
+    if (m.t === "temp") {
+      this.temps.receive(m.d);
+      this.q(".st-temp").hidden = false;
+    } else if (m.t === "load") {
       this.data = m.d;
       this.draw();
     } else this.drawLog(m.d);
