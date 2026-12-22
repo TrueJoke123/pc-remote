@@ -42,7 +42,7 @@ check("вывод: виновник назван верно", verdict(load(90, 5
 try {
   await until(() => log.includes("Подключено"));
   const saved = JSON.parse(readFileSync(cfgPath, "utf8"));
-  check("старый config.json: добавлена только команда live", saved.allow.join() === "ping,live,camera" && saved.secret === secret);
+  check("старый config.json: добавлена только команда live", saved.allow.join() === "ping,live,camera,screen" && saved.secret === secret);
 
   const keys = await P.deriveKeys(secret);
   const rpc = async (name, args) => (await fetch(`${SERVER}/rest/v1/rpc/${name}`, {
@@ -94,6 +94,18 @@ try {
   check("камера: предложение связи пришло", await until(() => got.some((m) => m.cam?.t === "offer" && m.cam.id === 77)));
   live.push(["v", 0, 0, 0]);
   check("камера выключается", await until(() => log.includes("Трансляция остановлена")));
+
+  live.push(["d", 88]);
+  live.push(["p", 1]);
+  check("экран: предложение связи пришло", await until(() => got.some((m) => m.cam?.t === "offer" && m.cam.id === 88)) && log.includes("Трансляция: экран"));
+  check("место курсора приходит для увеличения", await until(() => got.some((m) => m.p?.length === 2)));
+  live.push(["v", 0, 0, 0]);
+  live.push(["t", "Привет, мир 🙂"]);
+  live.push(["t", "я".repeat(501)]);
+  live.push(["y", "enter"]);
+  live.push(["y", "format"]);
+  check("текст и клавиши доходят, слишком длинный текст отброшен", await until(() => log.includes('["y", "format"]')) &&
+    log.includes('["t", "\\u041f') && log.includes("неверный текст"));
 
   await sleep(100);
   log = "";

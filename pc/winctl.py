@@ -31,6 +31,14 @@ if IS_WIN:
         # MOUSEINPUT — самый большой вариант объединения, поэтому размер верный
         _fields_ = [("type", wintypes.DWORD), ("mi", MOUSEINPUT)]
 
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+    class KEYINPUT(ctypes.Structure):     # тот же INPUT, но для клавиатуры: размер обязан совпасть
+        _fields_ = [("type", wintypes.DWORD), ("ki", KEYBDINPUT),
+                    ("pad", ctypes.c_ubyte * (ctypes.sizeof(MOUSEINPUT) - ctypes.sizeof(KEYBDINPUT)))]
+
     WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
     def _sig(fn, res, *args):
@@ -164,6 +172,61 @@ class Mouse:
                 self._send(0x1000, data=x)
 
 
+    def position(self):
+        """Где курсор на основном экране: доли ширины и высоты. None — неизвестно или другой экран."""
+        if self.dry:
+            return [0.5, 0.5]
+        u32.SetThreadDpiAwarenessContext(-4)
+        p = wintypes.POINT()
+        if not u32.GetCursorPos(ctypes.byref(p)):
+            return None
+        x, y = p.x / u32.GetSystemMetrics(0), p.y / u32.GetSystemMetrics(1)
+        return [round(x, 4), round(y, 4)] if 0 <= x < 1 and 0 <= y < 1 else None
+
+
+# --------------------------------------------------------------------------- клавиатура
+
+MAX_TEXT = 500
+KEYS = {"enter": (0x0D,), "back": (0x08,), "tab": (0x09,), "esc": (0x1B,), "del": (0x2E,),
+        "left": (0x25,), "up": (0x26,), "right": (0x27,), "down": (0x28,), "home": (0x24,), "end": (0x23,),
+        "copy": (0x11, 0x43), "paste": (0x11, 0x56), "undo": (0x11, 0x5A), "all": (0x11, 0x41)}
+EXTENDED = {0x2E, 0x25, 0x26, 0x27, 0x28, 0x24, 0x23}
+
+
+def _press(strokes):
+    arr = (KEYINPUT * len(strokes))(*[KEYINPUT(1, KEYBDINPUT(*s)) for s in strokes])
+    return u32.SendInput(len(arr), ctypes.cast(arr, ctypes.POINTER(INPUT)), ctypes.sizeof(INPUT)) == len(arr)
+
+
+def press_key(name, dry=False):
+    codes = KEYS[name]
+    if dry:
+        return True
+    ext = [(vk, 1 if vk in EXTENDED else 0) for vk in codes]
+    return _press([(vk, 0, f, 0, 0) for vk, f in ext] + [(vk, 0, f | 2, 0, 0) for vk, f in reversed(ext)])
+
+
+def type_text(text, dry=False):
+    """Напечатать текст в активном окне: буквы идут как есть, раскладка клавиатуры не важна."""
+    if not isinstance(text, str) or len(text) > MAX_TEXT:
+        raise ValueError("неверный текст")
+    text = "".join(c for c in text.replace("\r\n", "\n") if c == "\n" or c == "\t" or c >= " ")
+    if dry:
+        return True
+    raw = text.encode("utf-16-le", "ignore")
+    strokes = []
+    for i in range(0, len(raw), 2):
+        code = raw[i] | raw[i + 1] << 8
+        vk = {10: 0x0D, 9: 0x09}.get(code)
+        for up in (0, 2):
+            strokes.append((vk, 0, up, 0, 0) if vk else (0, code, 4 | up, 0, 0))
+    ok = True
+    for i in range(0, len(strokes), 40):   # порциями: медленные программы иначе теряют буквы
+        ok = _press(strokes[i:i + 40]) and ok
+        time.sleep(0.01)
+    return ok
+
+
 # --------------------------------------------------------------------------- окна
 
 _names = {}  # путь к программе -> понятное название
@@ -248,6 +311,27 @@ def list_windows(dry=False):
     return out
 
 
+def _bring(wid):
+    # Пустое движение мыши: после него Windows разрешает нам вывести окно вперёд
+    u32.SendInput(1, ctypes.byref(INPUT(0, MOUSEINPUT())), ctypes.sizeof(INPUT))
+    u32.SetForegroundWindow(wid)
+
+
+def keep_focus(ours, seconds=10):
+    """Окна трансляции (ours(pid) — наш ли это процесс) при появлении забирают фокус. Возвращаем его прежней программе, но каждому окну
+    отказываем один раз: если человек сам нажмёт на окно трансляции, мешать не будем."""
+    before, seen, until = u32.GetForegroundWindow(), set(), time.monotonic() + seconds
+    while time.monotonic() < until:
+        now, owner = u32.GetForegroundWindow(), wintypes.DWORD()
+        u32.GetWindowThreadProcessId(now, ctypes.byref(owner))
+        if not ours(owner.value):
+            before = now or before
+        elif now not in seen and before:
+            seen.add(now)
+            _bring(before)
+        time.sleep(0.03)
+
+
 def window_action(wid, action, dry=False):
     """focus / min / max / close. Вернёт (ok, сообщение)."""
     win = next((w for w in list_windows(dry) if w["id"] == wid), None)
@@ -259,9 +343,7 @@ def window_action(wid, action, dry=False):
         if win["min"]:
             u32.ShowWindowAsync(wid, 9)
             time.sleep(0.15)
-        # Пустое движение мыши: после него Windows разрешает нам вывести окно вперёд
-        u32.SendInput(1, ctypes.byref(INPUT(0, MOUSEINPUT())), ctypes.sizeof(INPUT))
-        u32.SetForegroundWindow(wid)
+        _bring(wid)
         for _ in range(10):
             if u32.GetForegroundWindow() == wid:
                 return True, "Открыто: " + win["app"]

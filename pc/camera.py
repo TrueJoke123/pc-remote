@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Камера и микрофон для «Мой ПК».
+Камера, микрофон и экран для «Мой ПК».
 
 Агент открывает на компьютере небольшое заметное окно Edge «Идёт трансляция». Оно берёт камеру и микрофон
-и передаёт их телефону напрямую (WebRTC, шифруется). Здесь — только запуск окна и передача служебных сообщений.
+или изображение экрана и передаёт их телефону напрямую (WebRTC, шифруется). Здесь — только запуск окна и передача служебных сообщений.
 Страница доступна лишь внутри компьютера (127.0.0.1) и только по случайному адресу.
 """
 
@@ -19,10 +19,14 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import winctl
+
 log = logging.getLogger("pc-remote")
 
 RES = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 MAX_BODY = 100_000
+WIN_W, WIN_H = 360, 330   # для экрана страница сама делает окно ниже
+PAGE_START = 5         # за столько секунд окно обязано отозваться после открытия
 PAGE_LOST = 12         # окно не отзывается столько секунд — его закрыли
 
 
@@ -46,6 +50,9 @@ class Job:
         k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
         k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
         self.handle = k32.CreateJobObjectW(None, None)
         limits = LIMITS(flags=0x2000)  # KILL_ON_JOB_CLOSE
         if not self.handle or \
@@ -54,6 +61,17 @@ class Job:
             proc.kill()
             self.close()
             raise RuntimeError("Windows не дала запустить окно камеры")
+
+    def has(self, pid):
+        """Процесс из этой группы? Edge перезапускает сам себя, поэтому одного номера мало."""
+        import ctypes
+        proc = self.handle and self.k32.OpenProcess(0x1000, False, pid)
+        if not proc:
+            return False
+        inside = ctypes.c_int(0)
+        self.k32.IsProcessInJob(proc, self.handle, ctypes.byref(inside))
+        self.k32.CloseHandle(proc)
+        return bool(inside.value)
 
     def close(self):
         if self.handle:
@@ -68,6 +86,14 @@ def find_browser():
             if os.path.isfile(path):
                 return path
     return None
+
+
+def _place():
+    """Где открыть окно (правый нижний угол) и как браузер называет основной экран."""
+    import ctypes
+    metric = ctypes.windll.user32.GetSystemMetrics
+    x, y = max(0, metric(0) - WIN_W - 20), max(0, metric(1) - WIN_H - 70)
+    return "%d,%d" % (x, y), "Entire screen" if metric(80) == 1 else "Screen 1"
 
 
 class Server(ThreadingHTTPServer):
@@ -85,20 +111,26 @@ class Camera:
         self.owner = None                 # сеанс телефона, который включил камеру
         self.server = self.job = None
         self.inbox = queue.Queue()
-        self.seen = 0.0
+        self.seen = self.opened = 0.0     # когда окно отзывалось и когда его открыли
 
     def active(self):
         return self.owner is not None
 
-    def start(self, sid, cam, mic, call_id):
+    def start(self, sid, cam, mic, call_id, screen=False):
         with self.lock:
             self.owner = sid
-            log.info("Трансляция: камера %s, микрофон %s", "вкл" if cam else "выкл", "вкл" if mic else "выкл")
+            log.info("Трансляция: %s", ", ".join(
+                name for name, on in (("экран", screen), ("камера", cam), ("микрофон", mic)) if on))
             if self.dry:
                 return self.emit(sid, {"cam": {"t": "offer", "id": call_id, "sdp": "проба"}})
+            now = time.monotonic()
+            if self.server and self.seen > now and now - self.opened > PAGE_START:
+                log.warning("Окно трансляции не отозвалось, открываю заново")
+                self._shut()
             if self.server is None:
                 self._open()
-            self.inbox.put({"t": "start", "cam": bool(cam), "mic": bool(mic), "id": call_id})
+            self.inbox.put({"t": "start", "cam": bool(cam), "mic": bool(mic),
+                            "screen": bool(screen), "id": call_id})
 
     def tell(self, sid, msg):
         if sid == self.owner:
@@ -110,15 +142,18 @@ class Camera:
             if self.owner is None or (sid is not None and sid != self.owner):
                 return
             owner, self.owner = self.owner, None
-            server, self.server = self.server, None
-            job, self.job = self.job, None
-            if job:
-                job.close()
-            if server:
-                threading.Thread(target=self._close, args=(server,), daemon=True).start()
+            self._shut()
             log.info("Трансляция остановлена")
         if note:
             self.emit(owner, {"cam": {"t": "end", "msg": note}})
+
+    def _shut(self):
+        server, self.server = self.server, None
+        job, self.job = self.job, None
+        if job:
+            job.close()
+        if server:
+            threading.Thread(target=self._close, args=(server,), daemon=True).start()
 
     @staticmethod
     def _close(server):
@@ -132,18 +167,27 @@ class Camera:
             raise RuntimeError("на компьютере нет Edge или Chrome")
         token = secrets.token_urlsafe(24)
         self.inbox = queue.Queue()
-        self.seen = time.monotonic() + 15  # запас на запуск браузера
+        self.opened = time.monotonic()
+        self.seen = self.opened + 15       # запас на запуск браузера
         server = Server(("127.0.0.1", 0), self._handler(token, self.inbox))
         self.server = server
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.job = Job(subprocess.Popen([
+        position, screen = _place()
+        # показать окно, но не забирать фокус: иначе текст с телефона уйдёт не в ту программу
+        quiet = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=4)
+        proc = subprocess.Popen([
             browser, "--app=http://127.0.0.1:%d/%s/" % (server.server_port, token),
             # отдельный профиль: в нём открывается только эта страница, поэтому камера разрешена сразу
             "--user-data-dir=" + os.path.join(tempfile.gettempdir(), "mypc-camera"),
             "--auto-accept-camera-and-microphone-capture", "--no-first-run", "--no-default-browser-check",
-            "--window-size=380,360", "--window-position=40,40",
+            # экран берётся сразу, без окна выбора; его название зависит от языка браузера
+            "--lang=en-US", "--auto-select-desktop-capture-source=" + screen,
+            "--window-size=%d,%d" % (WIN_W, WIN_H), "--window-position=" + position,
             "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-            "--disable-backgrounding-occluded-windows", "--disable-sync", "--disable-extensions"]))
+            "--disable-backgrounding-occluded-windows", "--disable-sync", "--disable-extensions"],
+            startupinfo=quiet)
+        self.job = Job(proc)
+        threading.Thread(target=winctl.keep_focus, args=(self.job.has,), daemon=True).start()
         threading.Thread(target=self._watch, args=(server,), daemon=True).start()
 
     def _watch(self, server):

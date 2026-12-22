@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f172a">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0d1218">
   <!-- Защита от внедрения чужого кода: скрипты только свои, сеть только https -->
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: wss:; base-uri 'none'; form-action 'none'">
@@ -15,6 +15,43 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
+  <svg hidden>
+    <symbol id="i-awake" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /> <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></symbol>
+    <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M20 6H9l-6 6 6 6h11a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2Z" /> <path d="M12 9.5l5 5M17 9.5l-5 5" /></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" /> <circle cx="12" cy="14" r="3.5" /></symbol>
+    <symbol id="i-cancel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /> <path d="M9 9l6 6M15 9l-6 6" /></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" /></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" /> <path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4" /></symbol>
+    <symbol id="i-disk" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2" /> <circle cx="12" cy="11" r="3.5" /> <path d="M12 17h4" /></symbol>
+    <symbol id="i-enter" viewBox="0 0 24 24"><path d="M20 6v5a3 3 0 0 1-3 3H5M9 10l-4 4 4 4"/></symbol>
+    <symbol id="i-gpu" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2" /> <circle cx="9.5" cy="12" r="2.5" /> <circle cx="15.5" cy="12" r="2.5" /></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="14" r="4" /> <path d="M11.5 11.5L20 3M17 6l3 3M14.5 8.5l2.5 2.5" /></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /> <path d="M8 11V7a4 4 0 0 1 8 0v4" /></symbol>
+    <symbol id="i-maximize" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" /></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /> <path d="M6 11a6 6 0 0 0 12 0M12 17v4M8 21h8" /></symbol>
+    <symbol id="i-minimize" viewBox="0 0 24 24"><path d="M5 18h14" /></symbol>
+    <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6" /> <path d="M12 7v4" /></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5Z" /> <path d="M16 9l5 6M21 9l-5 6" /></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 6v12M5 6l9 6-9 6V6Z" /></symbol>
+    <symbol id="i-ping" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5" /> <path d="M7.5 7.5a6.5 6.5 0 0 0 0 9M16.5 7.5a6.5 6.5 0 0 1 0 9" /> <path d="M4.5 4.5a10.6 10.6 0 0 0 0 15M19.5 4.5a10.6 10.6 0 0 1 0 15" /></symbol>
+    <symbol id="i-play-pause" viewBox="0 0 24 24"><path d="M5 6l8 6-8 6V6Z" /> <path d="M16 6v12M20 6v12" /></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 6v12M19 6l-9 6 9 6V6Z" /></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5" /> <rect x="14" y="3" width="7" height="7" rx="1.5" /> <rect x="3" y="14" width="7" height="7" rx="1.5" /> <path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 21h1" /></symbol>
+    <symbol id="i-ram" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2" /> <path d="M6 10v3M10 10v3M14 10v3M18 10v3M6 18v2M18 18v2" /></symbol>
+    <symbol id="i-remote" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="3" /> <circle cx="12" cy="7" r="1.5" /> <path d="M10 12h4M12 10v4" /> <circle cx="10.5" cy="17.5" r="0.8" /> <circle cx="13.5" cy="17.5" r="0.8" /></symbol>
+    <symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.5" /> <path d="M20 4v4.5h-4.5" /></symbol>
+    <symbol id="i-screen" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+    <symbol id="i-screen-off" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" /> <path d="M8 20h8M3 3l18 18" /></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-shutdown" viewBox="0 0 24 24"><path d="M12 3v9" /> <path d="M6.4 7.2a8 8 0 1 0 11.2 0" /></symbol>
+    <symbol id="i-sleep" viewBox="0 0 24 24"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z" /></symbol>
+    <symbol id="i-status" viewBox="0 0 24 24"><path d="M3 13h4l2.5-6 4 12 2.5-6H21" /></symbol>
+    <symbol id="i-volume-down" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5Z" /> <path d="M16 12h5" /></symbol>
+    <symbol id="i-volume-up" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5Z" /> <path d="M16 9.5a4 4 0 0 1 0 5M18.5 7a7.5 7.5 0 0 1 0 10" /></symbol>
+    <symbol id="i-windows" viewBox="0 0 24 24"><rect x="3" y="4" width="12" height="10" rx="2" /> <path d="M9 18h12V8" /></symbol>
+  </svg>
+
   <!-- 1. Телефон ещё не привязан -->
   <section id="scr-welcome" class="screen" hidden>
     <h1>Мой ПК</h1>
@@ -23,7 +60,7 @@
       <li>На компьютере откройте <b>MyPC.exe</b> и выберите «Привязать телефон».</li>
       <li>Нажмите кнопку ниже и наведите камеру на QR-код на экране компьютера.</li>
     </ol>
-    <button id="btn-scan" class="wide">📷 Сканировать QR-код</button>
+    <button id="btn-scan" class="wide"><svg class="i"><use href="#i-qr"/></svg> Сканировать QR-код</button>
     <details>
       <summary>Нет камеры? Вставить ссылку вручную</summary>
       <textarea id="manual-link" rows="4" placeholder="https://…#k=…"></textarea>
@@ -58,9 +95,9 @@
       <button data-key="7">7</button>
       <button data-key="8">8</button>
       <button data-key="9">9</button>
-      <button id="btn-unlock" class="key-ok" aria-label="Открыть">✓</button>
+      <button id="btn-unlock" class="key-ok" aria-label="Открыть"><svg class="i"><use href="#i-check"/></svg></button>
       <button data-key="0">0</button>
-      <button data-key="del" class="key-del" aria-label="Стереть">⌫</button>
+      <button data-key="del" class="key-del" aria-label="Стереть"><svg class="i"><use href="#i-backspace"/></svg></button>
     </div>
     <button id="btn-forget2" class="link">Отвязать компьютер</button>
   </section>
@@ -70,7 +107,7 @@
     <header>
       <span id="dot" class="dot"></span>
       <h1 id="pc-name">Мой ПК</h1>
-      <button id="btn-lockapp" class="icon" title="Закрыть пульт">🔑</button>
+      <button id="btn-lockapp" class="icon" title="Закрыть пульт" aria-label="Закрыть пульт"><svg class="i"><use href="#i-key"/></svg></button>
     </header>
 
     <div id="live-line" class="live-line" hidden></div>
@@ -78,40 +115,67 @@
     <div id="tab-remote" class="pane">
     <div id="status" class="card">
       <div id="status-line">Проверяю связь…</div>
+      <div id="status-tiles" class="tiles"></div>
       <div id="status-info" class="muted"></div>
     </div>
 
     <div class="grid">
-      <button data-cmd="lock">🔒<span>Заблокировать</span></button>
-      <button data-cmd="screen_off">🖥️<span>Погасить экран</span></button>
-      <button data-cmd="ping">📡<span>Состояние</span></button>
+      <button data-cmd="lock"><svg class="i"><use href="#i-lock"/></svg><span>Заблокировать</span></button>
+      <button data-cmd="screen_off"><svg class="i"><use href="#i-screen-off"/></svg><span>Погасить экран</span></button>
+      <button data-cmd="ping"><svg class="i"><use href="#i-ping"/></svg><span>Состояние</span></button>
 
-      <button data-cmd="vol_down">🔉<span>Тише</span></button>
-      <button data-cmd="mute">🔇<span>Звук вкл/выкл</span></button>
-      <button data-cmd="vol_up">🔊<span>Громче</span></button>
+      <button data-cmd="vol_down"><svg class="i"><use href="#i-volume-down"/></svg><span>Тише</span></button>
+      <button data-cmd="mute"><svg class="i"><use href="#i-mute"/></svg><span>Звук вкл/выкл</span></button>
+      <button data-cmd="vol_up"><svg class="i"><use href="#i-volume-up"/></svg><span>Громче</span></button>
 
-      <button data-cmd="media_prev">⏮️<span>Назад</span></button>
-      <button data-cmd="media_play">⏯️<span>Пауза</span></button>
-      <button data-cmd="media_next">⏭️<span>Вперёд</span></button>
+      <button data-cmd="media_prev"><svg class="i"><use href="#i-prev"/></svg><span>Назад</span></button>
+      <button data-cmd="media_play"><svg class="i"><use href="#i-play-pause"/></svg><span>Пауза</span></button>
+      <button data-cmd="media_next"><svg class="i"><use href="#i-next"/></svg><span>Вперёд</span></button>
 
-      <button data-cmd="sleep" class="danger">😴<span>Сон</span></button>
-      <button data-cmd="restart" class="danger">🔄<span>Перезагрузить</span></button>
-      <button data-cmd="shutdown" class="danger">⏻<span>Выключить</span></button>
+      <button data-cmd="sleep" class="danger"><svg class="i"><use href="#i-sleep"/></svg><span>Сон</span></button>
+      <button data-cmd="restart" class="danger"><svg class="i"><use href="#i-restart"/></svg><span>Перезагрузить</span></button>
+      <button data-cmd="shutdown" class="danger"><svg class="i"><use href="#i-shutdown"/></svg><span>Выключить</span></button>
     </div>
-    <button data-cmd="cancel" class="wide secondary">✖ Отменить выключение</button>
+    <button data-cmd="cancel" class="wide secondary"><svg class="i"><use href="#i-cancel"/></svg> Отменить выключение</button>
 
     <button id="btn-forget" class="link">Отвязать компьютер</button>
     </div>
 
     <div id="tab-mouse" class="pane" hidden>
+      <div class="pad-tools">
+        <button id="btn-screen" aria-pressed="false"><svg class="i"><use href="#i-screen"/></svg> Экран</button>
+        <button id="btn-zoom" aria-label="Увеличить экран">1×</button>
+        <label class="speed"><span>Скорость</span> <input id="speed" type="range" min="0.6" max="4" step="0.2" value="1.6"></label>
+      </div>
       <div id="pad" class="pad">
-        <p>Ведите пальцем — курсор<br>Касание — нажать<br>Касание двумя пальцами — правая кнопка<br>Два пальца вверх и вниз — прокрутка<br>Коснуться дважды и вести — перетащить</p>
+        <video id="pc-video" playsinline autoplay muted hidden></video>
+        <img id="pc-image" alt="Снимок экрана компьютера" hidden>
+        <p id="pad-help"><b>Коснитесь, чтобы увидеть экран</b><br>Ведите пальцем — курсор<br>Касание — нажать, двумя — правая кнопка<br>Два пальца вверх и вниз — прокрутка<br>Коснуться дважды и вести — перетащить</p>
+        <p id="pad-text" hidden></p>
       </div>
       <div class="mouse-buttons">
         <button data-mouse="l">Левая</button>
         <button data-mouse="r">Правая</button>
       </div>
-      <label class="speed">Скорость <input id="speed" type="range" min="0.6" max="4" step="0.2" value="1.6"></label>
+      <div class="type-row">
+        <input id="type-text" type="text" maxlength="4000" enterkeyhint="send" autocomplete="off" placeholder="Напечатать на компьютере" aria-label="Текст для компьютера">
+        <button id="btn-type" aria-label="Отправить текст"><svg class="i"><use href="#i-send"/></svg></button>
+      </div>
+      <div class="keys">
+        <button data-press="enter"><svg class="i"><use href="#i-enter"/></svg> Enter</button>
+        <button data-press="back" aria-label="Стереть знак"><svg class="i"><use href="#i-backspace"/></svg></button>
+        <button data-press="left" aria-label="Влево">←</button>
+        <button data-press="right" aria-label="Вправо">→</button>
+        <button data-press="up" aria-label="Вверх">↑</button>
+        <button data-press="down" aria-label="Вниз">↓</button>
+        <button data-press="tab">Tab</button>
+        <button data-press="esc">Esc</button>
+        <button data-press="del">Del</button>
+        <button data-press="all">Выделить всё</button>
+        <button data-press="copy">Копировать</button>
+        <button data-press="paste">Вставить</button>
+        <button data-press="undo">Отменить</button>
+      </div>
     </div>
 
     <div id="tab-apps" class="pane" hidden>
@@ -126,8 +190,8 @@
         <p id="cam-text" class="muted">Камера и микрофон выключены.</p>
       </div>
       <div class="mouse-buttons">
-        <button id="btn-cam" aria-pressed="false">📷 Камера</button>
-        <button id="btn-mic" aria-pressed="false">🎙️ Микрофон</button>
+        <button id="btn-cam" aria-pressed="false"><svg class="i"><use href="#i-camera"/></svg> Камера</button>
+        <button id="btn-mic" aria-pressed="false"><svg class="i"><use href="#i-mic"/></svg> Микрофон</button>
       </div>
       <p class="muted">На компьютере в это время открыто окно «Идёт трансляция». Свернёте приложение — всё выключится.</p>
     </div>
@@ -162,11 +226,11 @@
     </div>
 
     <nav class="tabbar">
-      <button data-tab="remote" class="sel">🎛️<span>Пульт</span></button>
-      <button data-tab="mouse">🖱️<span>Мышь</span></button>
-      <button data-tab="apps">🗂️<span>Окна</span></button>
-      <button data-tab="camera">📷<span>Камера</span></button>
-      <button data-tab="status">📊<span>Состояние</span></button>
+      <button data-tab="remote" class="sel"><svg class="i"><use href="#i-remote"/></svg><span>Пульт</span></button>
+      <button data-tab="mouse"><svg class="i"><use href="#i-mouse"/></svg><span>Мышь</span></button>
+      <button data-tab="apps"><svg class="i"><use href="#i-windows"/></svg><span>Окна</span></button>
+      <button data-tab="camera"><svg class="i"><use href="#i-camera"/></svg><span>Камера</span></button>
+      <button data-tab="status"><svg class="i"><use href="#i-status"/></svg><span>Состояние</span></button>
     </nav>
   </section>
 

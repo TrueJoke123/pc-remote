@@ -45,7 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # для зап�
 import live
 import stats
 
-VERSION = "1.3"
+VERSION = "1.4"
 FROZEN = getattr(sys, "frozen", False)  # True, если это собранный MyPC.exe
 HERE = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
 RES = getattr(sys, "_MEIPASS", HERE)     # где лежат вложенные файлы (qrcode.js)
@@ -84,6 +84,7 @@ ALL_COMMANDS = {
     "cancel":     ("Отменить выключение/перезагрузку", False),
     "live":       ("Мышь и список открытых окон", False),
     "camera":     ("Камера и микрофон (вкладка «Камера»)", False),
+    "screen":     ("Экран компьютера (вкладка «Мышь»)", False),
 }
 
 log = logging.getLogger("pc-remote")
@@ -123,7 +124,7 @@ def default_config():
         "secret": "",
         "shutdown_delay": 60,
         "allow": list(ALL_COMMANDS.keys()),
-        "allow_v": 3,
+        "allow_v": 4,
     }
 
 
@@ -134,11 +135,11 @@ def load_config():
             saved = json.load(f)
         cfg.update(saved)
         old = saved.get("allow_v", 1)
-        if "allow" in saved and old < 3:
+        if "allow" in saved and old < 4:
             # файл от прежней версии: один раз добавляем новые команды, дальше список меняет только хозяин
-            new = ["live", "camera"] if old < 2 else ["camera"]
+            new = ["live", "camera", "screen"][old - 1:]
             cfg["allow"] = [c for c in saved["allow"] if c not in new] + new
-            cfg["allow_v"] = 3
+            cfg["allow_v"] = 4
             save_config(cfg)
     if not cfg.get("secret"):
         cfg["secret"] = new_secret()
@@ -415,8 +416,8 @@ def execute(cmd, cfg):
     if cmd == "live":
         sid = LIVE.open() if LIVE else None
         return (True, "Мышь подключена", {"sid": sid}) if sid else (False, "Быстрый канал не открылся", None)
-    if cmd == "camera":
-        return False, "Камера включается на вкладке «Камера»", None
+    if cmd in ("camera", "screen"):
+        return False, "Включается во вкладках «Камера» и «Мышь»", None
     return False, "Неизвестная команда", None
 
 

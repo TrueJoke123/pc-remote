@@ -37,6 +37,7 @@ HELD_IDLE = 4          # кнопка мыши зажата, а телефон �
 HEARTBEAT = 25
 MAX_SESSIONS = 4
 MAX_EVENTS = 60
+CURSOR_STEP = 0.12     # как часто сообщать телефону, где курсор
 
 
 # --------------------------------------------------------------------------- шифр
@@ -220,6 +221,9 @@ class Live:
         self.outbox = queue.Queue()      # сообщения от окна камеры, отправляет их только поток канала
         self.camera = camera.Camera(lambda sid, msg: self.outbox.put((sid, msg)), dry)
         self.status = stats.Status(lambda sid, msg: self.outbox.put((sid, msg)), log_path, dry)
+        self.follow = None               # сеанс, которому нужно место курсора (экран увеличен)
+        self.cursor = (0.0, None)        # когда и какое место отправили
+        self.screen_allowed = "screen" in cfg.get("allow", [])
         self.camera_allowed = "camera" in cfg.get("allow", [])
         self.lock = threading.Lock()
         self.sessions = {}               # номер сеанса -> {"q": последний номер, "t": когда слышали, "out": свой номер}
@@ -297,6 +301,7 @@ class Live:
                 sid, answer = self.outbox.get()
                 if sid in self.sessions:
                     self._reply(ws, sid, answer)
+            self._cursor(ws)
             text = ws.recv(0.05 if self.camera.active() else 0.5)
             now = time.monotonic()
             if now - beat > HEARTBEAT:
@@ -323,6 +328,16 @@ class Live:
                 raise ConnectionError("канал закрыт сервером")
             elif event == "broadcast" and payload.get("event") == "p":
                 self._message(ws, payload.get("payload"))
+
+    def _cursor(self, ws):
+        """Экран на телефоне увеличен: он показывает место вокруг курсора."""
+        now = time.monotonic()
+        if self.follow is None or self.follow != self.camera.owner or now - self.cursor[0] < CURSOR_STEP:
+            return
+        pos = self.mouse.position()
+        if pos and pos != self.cursor[1]:
+            self._reply(ws, self.follow, {"p": pos})
+        self.cursor = (now, pos or self.cursor[1])
 
     # ---- сообщения телефона
 
@@ -389,6 +404,22 @@ class Live:
                 except Exception as e:
                     self.camera.stop(sid)
                     return {"cam": {"t": "err", "msg": "Не удалось включить: %s" % e}}
+        elif kind == "d":                     # показать экран
+            if not self.screen_allowed:
+                return {"cam": {"t": "err", "msg": "Экран запрещён в config.json"}}
+            try:
+                self.camera.start(sid, 0, 0, _num(args[0], 1e15), screen=True)
+            except Exception as e:
+                self.camera.stop(sid)
+                return {"cam": {"t": "err", "msg": "Не удалось показать экран: %s" % e}}
+        elif kind == "p":                     # следить за курсором
+            self.follow = sid if args[0] else None
+            self.cursor = (0.0, None)
+        elif kind == "t":                     # текст с телефона; в журнал он не попадает
+            if not winctl.type_text(args[0], self.dry):
+                return {"ok": False, "msg": "Windows не приняла текст: экран заблокирован или открыто окно с правами администратора"}
+        elif kind == "y" and args[0] in winctl.KEYS:
+            winctl.press_key(args[0], self.dry)
         elif kind == "va" and isinstance(args[1], str):
             self.camera.tell(sid, {"t": "answer", "id": args[0], "sdp": args[1][:20000]})
         elif kind == "vr":                    # прямая связь не прошла

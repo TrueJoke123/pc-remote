@@ -3,6 +3,7 @@ import * as P from "./proto.js";
 import { Live } from "./live.js";
 import { initTouchpad } from "./touchpad.js";
 import { CameraView } from "./camera.js";
+import { ScreenView, initKeyboard } from "./screen.js";
 import { StatusView } from "./status.js";
 
 const STORE = "pcr-v2";          // где хранится привязка (ключ зашифрован PIN-кодом)
@@ -23,6 +24,15 @@ let newPair = null;     // данные из QR-ссылки до сохране
 
 function show(name) {
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== "scr-" + name;
+}
+
+function svgIcon(name) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg"), use = document.createElementNS(NS, "use");
+  svg.setAttribute("class", "i");
+  use.setAttribute("href", "#i-" + name);
+  svg.append(use);
+  return svg;
 }
 
 let toastTimer = 0;
@@ -367,13 +377,18 @@ function fmtMinutes(m) {
 let lastInfo = {};
 function renderInfo(info) {
   lastInfo = { ...lastInfo, ...info };
-  const i = lastInfo, parts = [];
+  const i = lastInfo, parts = [], tiles = [];
   if (typeof i.uptime_min === "number") parts.push("Включён " + fmtMinutes(i.uptime_min));
   if (typeof i.idle_min === "number" && i.idle_min > 0) parts.push("без действий " + fmtMinutes(i.idle_min));
-  if (typeof i.battery_pct === "number") parts.push(`батарея ${i.battery_pct}%${i.charging ? " ⚡" : ""}`);
-  if (typeof i.ram_used_pct === "number") parts.push(`память ${i.ram_used_pct}%`);
-  if (typeof i.muted === "boolean") parts.push(i.muted ? "звук выключен" : `громкость ${i.volume}%`);
-  if (typeof i.disk_free_gb === "number") parts.push(`диск: ${i.disk_free_gb} ГБ свободно`);
+  if (typeof i.battery_pct === "number") tiles.push([i.charging ? "Заряжается" : "Заряд", i.battery_pct + "%"]);
+  if (typeof i.ram_used_pct === "number") tiles.push(["Память", i.ram_used_pct + "%"]);
+  if (typeof i.muted === "boolean") tiles.push(["Звук", i.muted ? "выкл" : i.volume + "%"]);
+  if (typeof i.disk_free_gb === "number") tiles.push(["Свободно", i.disk_free_gb + " ГБ"]);
+  $("status-tiles").replaceChildren(...tiles.map(([name, value]) => {
+    const t = document.createElement("div");
+    t.append(Object.assign(document.createElement("span"), { textContent: name }), Object.assign(document.createElement("b"), { textContent: value }));
+    return t;
+  }));
   $("status-info").textContent = parts.join(" · ");
 }
 
@@ -425,11 +440,15 @@ function makeLive(secret) {
       if (state === "on") {
         askWindows();
         status.ask();
-      } else camera.reset();
+      } else {
+        camera.reset();
+        screen.reset();
+      }
     },
     onMessage(p) {
       if (Array.isArray(p.w)) renderWindows(p.w), status.windows(p.w);
-      if (p.cam) camera.receive(p.cam);
+      if (p.cam) (camera.id ? camera : screen).receive(p.cam);
+      if (Array.isArray(p.p)) screen.cursor(p.p);
       if (p.st) status.receive(p.st);
       if (p.aw) status.drawAwake(p.aw);
       if (typeof p.msg === "string") toast(p.msg, p.ok ? "ok" : "bad");
@@ -439,6 +458,7 @@ function makeLive(secret) {
 
 function selectTab(name) {
   if (tab === "camera" && name !== tab && (camera.cam || camera.mic)) camera.set(false, false); // ушли с вкладки — выключить
+  if (tab === "mouse" && name !== tab && screen.cam) screen.set(false);
   tab = name;
   for (const b of document.querySelectorAll("[data-tab]")) b.classList.toggle("sel", b.dataset.tab === name);
   for (const t of ["remote", "mouse", "apps", "camera", "status"]) $("tab-" + t).hidden = t !== name;
@@ -473,6 +493,38 @@ const setCamera = (cam, mic) => camera.set(cam, mic) || toast("Компьюте�
 $("btn-cam").onclick = () => setCamera(!camera.cam, camera.mic);
 $("btn-mic").onclick = () => setCamera(camera.cam, !camera.mic);
 
+// Экран компьютера прямо на тачпаде: включается первым касанием или кнопкой «Экран»
+const SCREEN = "pcr-screen";
+const screen = new ScreenView({
+  pad: $("pad"), video: $("pc-video"), image: $("pc-image"), send: push,
+  onText(text) {
+    $("pad-text").textContent = text;
+    $("pad-text").hidden = !text;
+    $("pad-help").hidden = screen.cam || !!text;
+    $("btn-screen").classList.toggle("held", screen.cam);
+    $("btn-screen").setAttribute("aria-pressed", screen.cam);
+  },
+  onZoom: (z) => ($("btn-zoom").textContent = z + "×"),
+});
+const screenWanted = () => { try { return localStorage.getItem(SCREEN) !== "off"; } catch { return true; } };
+$("btn-screen").onclick = () => {
+  if (!screen.toggle()) return toast("Компьютер ещё не подключён.", "bad");
+  try { localStorage.setItem(SCREEN, screen.cam ? "on" : "off"); } catch {}
+};
+$("btn-zoom").onclick = () => screen.nextZoom();
+$("pad").addEventListener("pointerdown", () => { if (!screen.cam && live?.state === "on" && screenWanted()) screen.set(true); });
+
+initKeyboard({
+  root: $("scr-main"), input: $("type-text"), sendButton: $("btn-type"),
+  keyButtons: document.querySelectorAll("[data-press]"), send: push,
+  onLost: () => toast("Компьютер ещё не подключён.", "bad"),
+});
+// Клавиатура телефона не должна закрывать поле ввода
+window.visualViewport?.addEventListener("resize", () => {
+  const cut = window.innerHeight - visualViewport.height;
+  $("scr-main").style.bottom = (cut > 80 ? cut : 0) + "px";
+});
+
 const status = new StatusView({ root: $("tab-status"), send: push, isOpen: () => tab === "status" && !document.hidden });
 
 let shownWindows = "";
@@ -498,9 +550,10 @@ function renderWindows(list) {
     open.append(el("b", "", w.app), el("span", "", w.title));
     const tools = el("div", "app-tools", "");
     const close = () => confirm(`Закрыть «${w.app}» на компьютере?`) && act("close", 1000);
-    for (const [icon, title, fn] of [["—", "Свернуть", () => act("min")],
-      [w.max ? "❐" : "▢", w.max ? "Обычный размер" : "На весь экран", () => act("max")], ["✕", "Закрыть", close]]) {
-      const b = el("button", "", icon, fn);
+    for (const [icon, title, fn] of [["minimize", "Свернуть", () => act("min")],
+      [w.max ? "windows" : "maximize", w.max ? "Обычный размер" : "На весь экран", () => act("max")], ["close", "Закрыть", close]]) {
+      const b = el("button", icon, "", fn);
+      b.append(svgIcon(icon));
       b.title = title;
       b.setAttribute("aria-label", title);
       tools.append(b);

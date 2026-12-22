@@ -2,7 +2,7 @@
 <html lang="ru"><meta charset="utf-8"><title>Мой ПК: идёт трансляция</title>
 <style>
 body{margin:0;padding:16px;background:#7f1d1d;color:#fff;font:16px "Segoe UI",sans-serif;text-align:center}
-h1{font-size:20px;margin:0 0 8px} video{width:100%;max-height:170px;background:#000;border-radius:10px;transform:scaleX(-1)}
+h1{font-size:20px;margin:0 0 8px} .low{padding:8px} .low h1{font-size:17px;margin:0 0 4px} .low button{margin-top:6px;padding:6px 14px} video{width:100%;max-height:170px;background:#000;border-radius:10px;transform:scaleX(-1)}
 button{margin-top:10px;padding:10px 18px;font:inherit;border:0;border-radius:10px;cursor:pointer}
 </style>
 <h1>🔴 Идёт трансляция на телефон</h1>
@@ -10,7 +10,7 @@ button{margin-top:10px;padding:10px 18px;font:inherit;border:0;border-radius:10p
 <div id="what">Включаю…</div>
 <button onclick="finish()">Остановить</button>
 <script>
-// Страница открывается агентом на этом же компьютере. Берёт камеру и микрофон и отдаёт их телефону.
+// Страница открывается агентом на этом же компьютере. Берёт камеру и микрофон или экран и отдаёт их телефону.
 const $ = (id) => document.getElementById(id);
 const post = (m) => fetch("send", { method: "POST", body: JSON.stringify(m) }).catch(() => {});
 let pc = null, stream = null, relay = 0, want = {}, turn = 0;
@@ -34,6 +34,17 @@ function finish() {
   post({ t: "bye" });
 }
 
+async function grabScreen() {
+  let late = false;
+  const ask = navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 20 }, cursor: "always" }, audio: false });
+  ask.then((s) => late && s.getTracks().forEach((t) => t.stop()), () => {});
+  const s = await Promise.race([ask, new Promise((_, no) => setTimeout(() => { late = true; no(new Error("timeout")); }, 8000))]);
+  const t = s.getVideoTracks()[0];
+  t.contentHint = "detail";               // важнее чёткие буквы, чем плавность
+  t.onended = () => s === stream && finish(); // нажали «Прекратить показ» в самом браузере
+  return s;
+}
+
 async function start(w) {
   const my = ++turn;
   drop();
@@ -41,19 +52,23 @@ async function start(w) {
   stream = null;
   want = w;
   try {
-    const s = await navigator.mediaDevices.getUserMedia({
+    const s = w.screen ? await grabScreen() : await navigator.mediaDevices.getUserMedia({
       video: w.cam ? { width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 20 } } : false,
       audio: !!w.mic });
     if (my !== turn) return s.getTracks().forEach((t) => t.stop());
     stream = s;
   } catch (e) {
-    if (my === turn) post({ t: "err", msg: e.name === "NotReadableError" ? "Камера или микрофон заняты другой программой"
+    if (my === turn) post({ t: "err", msg: w.screen ? "Windows не дала показать экран" : e.name === "NotReadableError" ? "Камера или микрофон заняты другой программой"
       : e.name === "NotFoundError" ? "Камера или микрофон не найдены" : "Windows не разрешила камеру или микрофон" });
     return;
   }
+  document.body.className = w.screen ? "low" : "";
+  const height = w.screen ? 170 : 330;        // экран: окно пониже, чтобы меньше закрывать
+  resizeTo(360, height);
+  moveTo(screen.availWidth - 380, screen.availHeight - height - 20);
   $("v").srcObject = stream;
   $("v").hidden = !w.cam;
-  $("what").textContent = [w.cam && "камера", w.mic && "микрофон"].filter(Boolean).join(" и ") + " включены с телефона";
+  $("what").textContent = w.screen ? "экран виден на телефоне" : [w.cam && "камера", w.mic && "микрофон"].filter(Boolean).join(" и ") + " включены с телефона";
   const p = (pc = new RTCPeerConnection({ iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }] }));
   stream.getTracks().forEach((t) => p.addTrack(t, stream));
   await p.setLocalDescription(await p.createOffer());
@@ -66,20 +81,25 @@ async function start(w) {
   if (my === turn) post({ t: "offer", id: w.id, sdp: p.localDescription.sdp });
 }
 
-// Прямая связь не прошла (бывает в мобильной сети): шлём снимки через сервер, 2 в секунду.
+// Прямая связь не прошла (бывает в мобильной сети): шлём снимки через сервер, 1–2 в секунду.
 function startRelay() {
-  if (relay || !stream || !want.cam) return;
-  const c = document.createElement("canvas"), v = $("v");
+  if (relay || !stream || !(want.cam || want.screen)) return;
+  const c = document.createElement("canvas"), v = document.createElement("video"), width = want.screen ? 960 : 400;
+  v.muted = true;                             // отдельное видео: скрытое на странице браузер не рисует
+  v.srcObject = stream;
+  v.play().catch(() => {});
   let sending = false;
   relay = setInterval(async () => {
     if (sending || !v.videoWidth) return;
     sending = true;
-    c.width = 400;
-    c.height = Math.round(400 * v.videoHeight / v.videoWidth);
+    c.width = width;
+    c.height = Math.round(width * v.videoHeight / v.videoWidth);
     c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-    await post({ t: "jpg", id: want.id, d: c.toDataURL("image/jpeg", 0.5).split(",")[1] });
+    let d, q = 0.5;
+    do d = c.toDataURL("image/jpeg", q).split(",")[1]; while (d.length > 90000 && (q -= 0.12) > 0);
+    if (d.length <= 90000) await post({ t: "jpg", id: want.id, d });
     sending = false;
-  }, 500);
+  }, want.screen ? 900 : 500);
 }
 
 (async () => {
