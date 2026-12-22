@@ -22,6 +22,9 @@ function drop() {
   pc = null;
 }
 
+// Окно закрыли крестиком: сообщаем агенту сразу
+addEventListener("pagehide", () => navigator.sendBeacon("send", '{"t":"bye"}'));
+
 function finish() {
   turn++;
   drop();

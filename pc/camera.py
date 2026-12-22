@@ -70,6 +70,13 @@ def find_browser():
     return None
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        pass                              # окно закрыли посреди запроса — это обычное дело
+
+
 class Camera:
     def __init__(self, emit, dry=False):
         self.emit = emit                  # куда отдавать сообщения для телефона
@@ -126,8 +133,7 @@ class Camera:
         token = secrets.token_urlsafe(24)
         self.inbox = queue.Queue()
         self.seen = time.monotonic() + 15  # запас на запуск браузера
-        server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler(token, self.inbox))
-        server.daemon_threads = True
+        server = Server(("127.0.0.1", 0), self._handler(token, self.inbox))
         self.server = server
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.job = Job(subprocess.Popen([
@@ -166,7 +172,7 @@ class Camera:
 
             def allowed(self):
                 if self.path.startswith("/" + token + "/"):
-                    camera.seen = max(camera.seen, time.monotonic())
+                    camera.seen = time.monotonic()
                     return True
                 self.close_connection = True
                 self.send_error(404)
