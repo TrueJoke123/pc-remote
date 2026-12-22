@@ -53,6 +53,7 @@ try {
     async requestSession() {
       const cmd = P.makeCommand("live");
       await rpc("relay_post", { p_topic: keys.cmdTopic, p_body: await P.signMessage(keys, cmd) });
+      P.knock(SERVER, KEY, keys.cmdTopic);
       for (let i = 0; i < 40; i++, await sleep(200)) {
         for (const row of await rpc("relay_get", { p_topic: keys.replyTopic, p_after: 0 })) {
           const r = await P.verifyMessage(keys, row.body);

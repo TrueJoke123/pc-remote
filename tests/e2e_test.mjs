@@ -30,7 +30,7 @@ const server = spawn(PY, ["-I", join(root, "tests/mock_supabase.py"), String(POR
 await sleep(700);
 let agentLog = "";
 const agent = spawn(PY, ["-I", join(root, "pc/agent.py")], {
-  env: { ...process.env, PYTHONIOENCODING: "utf-8", PCR_CONFIG: cfgPath, PCR_DRY_RUN: "1" },
+  env: { ...process.env, PYTHONIOENCODING: "utf-8", PCR_CONFIG: cfgPath, PCR_DRY_RUN: "1", PCR_IDLE: "6" },
 });
 agent.stdout.on("data", (d) => (agentLog += d));
 agent.stderr.on("data", (d) => (agentLog += d));
@@ -54,7 +54,10 @@ try {
 
   const rpc = async (name, args) => (await fetch(`${SERVER}/rest/v1/rpc/${name}`, {
     method: "POST", headers: { "Content-Type": "application/json", apikey: KEY }, body: JSON.stringify(args) })).json();
-  const post = (body) => rpc("relay_post", { p_topic: keys.cmdTopic, p_body: body });
+  const post = async (body, ring = true) => {
+    await rpc("relay_post", { p_topic: keys.cmdTopic, p_body: body });
+    if (ring) await P.knock(SERVER, KEY, keys.cmdTopic);
+  };
   async function replies() {
     const rows = await rpc("relay_get", { p_topic: keys.replyTopic, p_after: 0 });
     const out = [];

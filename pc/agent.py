@@ -46,7 +46,7 @@ import live
 import power
 import stats
 
-VERSION = "1.6"
+VERSION = "1.7"
 FROZEN = getattr(sys, "frozen", False)  # True, если это собранный MyPC.exe
 HERE = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
 RES = getattr(sys, "_MEIPASS", HERE)     # где лежат вложенные файлы (qrcode.js)
@@ -61,7 +61,9 @@ RATE_LIMIT = 20        # не больше стольких команд…
 RATE_WINDOW = 60       # …за столько секунд
 USER_AGENT = "pc-remote-agent/" + VERSION
 APP_URL_PLACEHOLDER = "https://ВАШ_ЛОГИН.github.io/pc-remote/"
-POLL_SECONDS = 1.5     # как часто проверять почтовый ящик
+POLL_SECONDS = 1.5     # как часто проверять почтовый ящик, если звонок от телефона не работает
+IDLE_SECONDS = float(os.environ.get("PCR_IDLE") or 15)  # а если работает: меньше, чем телефон ждёт ответа (20 с)
+DISTRUST_SECONDS = 600 # команда пришла без звонка: столько времени проверяем часто
 
 # Свой проект Supabase «pc-remote» (почтовый ящик для команд).
 # Ключ публичный: он только пускает к двум функциям ящика, к остальному доступа нет.
@@ -550,6 +552,9 @@ def listen(cfg, keys):
     LIVE.temps.start()
     stats.watch_lock(lock_changed)
     guard = Guard()
+    bell = live.Bell(cfg, keys["cmd_topic"])
+    distrust = 0      # до какого времени звонку не верим
+    rung = True
     after = None      # номер последнего прочитанного письма
     backoff = 2
     online = False
@@ -565,7 +570,11 @@ def listen(cfg, keys):
             for row in rows:
                 after = max(after, int(row["id"]))
                 handle(row.get("body", ""), cfg, keys, guard)
-            time.sleep(POLL_SECONDS)
+            if rows and not rung and bell.ready and time.monotonic() >= distrust and not bell.wait(3):
+                log.info("Команда пришла без звонка, проверяю ящик чаще")
+                distrust = time.monotonic() + DISTRUST_SECONDS
+            quiet = bell.ready and time.monotonic() >= distrust
+            rung = bell.wait(IDLE_SECONDS if quiet else POLL_SECONDS)
         except Exception as e:
             if online or backoff == 2:
                 log.warning("Связь потеряна (%s). Повторяю…", e)

@@ -388,6 +388,7 @@ async function send(cmd, silent = false, btn = null) {
     let cmdId;
     try {
       cmdId = await rpc("relay_post", { p_topic: keys.cmdTopic, p_body: body });
+      P.knock(server, apiKey, keys.cmdTopic);
     } catch (e) {
       setDot("off");
       $("status-line").textContent = "Нет связи с сервером";

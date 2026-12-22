@@ -203,6 +203,76 @@ class WebSocket:
             pass
 
 
+# --------------------------------------------------------------------------- звонок
+
+class Bell:
+    """Телефон после каждой команды «звонит» сюда, и почтовый ящик не нужно проверять каждую секунду.
+    Звонок ничего не значит сам по себе: команду всё равно читаем из ящика и проверяем подпись."""
+
+    def __init__(self, cfg, topic):
+        base = cfg["server"].rstrip("/")
+        self.url = "ws" + base[4:] + "/realtime/v1/websocket?" + urllib.parse.urlencode(
+            {"apikey": cfg["key"], "vsn": "1.0.0"})
+        self.topic = "realtime:" + topic
+        self.rung = threading.Event()
+        self.ready = False               # канал открыт, звонки должны доходить
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def wait(self, timeout):
+        """Подождать звонка. True, если позвонили (или связь только что изменилась)."""
+        got = self.rung.wait(timeout)
+        self.rung.clear()
+        return got
+
+    def _run(self):
+        pause = 2
+        while True:
+            ws = None
+            try:
+                ws = WebSocket(self.url)
+                self._serve(ws)
+            except Exception as e:
+                if self.ready:
+                    log.info("Звонок отключился (%s), пока проверяю ящик чаще", e)
+                    pause = 2
+                self.ready = False
+                self.rung.set()
+            finally:
+                if ws:
+                    ws.close()
+            time.sleep(pause)
+            pause = min(pause * 2, 60)
+
+    def _serve(self, ws):
+        ws.send(json.dumps({"topic": self.topic, "event": "phx_join", "ref": "1", "join_ref": "1", "payload": {
+            "config": {"broadcast": {"ack": False, "self": False}, "presence": {"key": ""},
+                       "postgres_changes": [], "private": False}}}))
+        asked = heard = time.monotonic()
+        while True:
+            text = ws.recv(5)
+            now = time.monotonic()
+            if text is not None:
+                heard = now
+                m = json.loads(text)
+                event, payload = m.get("event"), m.get("payload") or {}
+                if event == "phx_reply" and m.get("ref") == "1":
+                    if payload.get("status") != "ok":
+                        raise ConnectionError("сервер отказал")
+                    if not self.ready:
+                        log.info("Звонок подключён, ящик проверяю реже")
+                    self.ready = True
+                    self.rung.set()      # вдруг команда пришла, пока подключались
+                elif event in ("phx_error", "phx_close") and m.get("topic") == self.topic:
+                    raise ConnectionError("канал закрыт сервером")
+                elif event == "broadcast" and payload.get("event") == "k":
+                    self.rung.set()
+            if heard < asked and now - asked > 10 or not self.ready and now - asked > 10:
+                raise ConnectionError("сервер не отвечает")
+            if now - asked > HEARTBEAT:
+                ws.send(json.dumps({"topic": "phoenix", "event": "heartbeat", "payload": {}, "ref": "2"}))
+                asked = now
+
+
 # --------------------------------------------------------------------------- сеансы
 
 def _num(v, limit):

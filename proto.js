@@ -44,6 +44,13 @@ function sameString(a, b) {
   return diff === 0;
 }
 
+// «Позвонить» компьютеру: в ящике новая команда. Не дошло — не страшно, он и сам проверяет ящик, только реже.
+export const knock = (server, apiKey, topic) => fetch(server.replace(/\/+$/, "") + "/realtime/v1/api/broadcast", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", apikey: apiKey },
+  body: JSON.stringify({ messages: [{ topic, event: "k", payload: {}, private: false }] }),
+}).catch(() => {});
+
 export async function deriveKeys(secretB64) {
   const secret = b64urlDecode(secretB64);
   if (secret.length < 16) throw new Error("Секрет слишком короткий");

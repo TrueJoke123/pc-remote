@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import re
+import socket
 import struct
 import sys
 import threading
@@ -18,6 +19,7 @@ ROWS = []  # dict(id, topic, body, t)
 TOPIC = re.compile(r"^pcr_[0-9a-f]{40}$")
 
 
+COUNT = {}
 CLIENTS = {}  # соединение -> канал
 
 
@@ -56,6 +58,9 @@ class H(BaseHTTPRequestHandler):
                         CLIENTS[me] = m["topic"]
                         ws_send(me, {"topic": m["topic"], "event": "phx_reply", "ref": m["ref"],
                                      "payload": {"status": "ok", "response": {}}})
+                    elif m["event"] == "heartbeat":
+                        ws_send(me, {"topic": "phoenix", "event": "phx_reply", "ref": m["ref"],
+                                     "payload": {"status": "ok", "response": {}}})
                     elif m["event"] == "broadcast":
                         for c, topic in list(CLIENTS.items()):
                             if c is not me and topic == m["topic"]:
@@ -84,6 +89,20 @@ class H(BaseHTTPRequestHandler):
         args = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         now = time.time()
         with LOCK:
+            COUNT[name] = COUNT.get(name, 0) + 1
+            if name == "count":  # только для проверок: сколько было запросов
+                return self.answer(200, COUNT)
+            if name == "drop":   # только для проверок: оборвать быстрый канал у всех
+                for c in list(CLIENTS):
+                    c.shutdown(socket.SHUT_RDWR)
+                return self.answer(200, None)
+            if name == "broadcast":
+                for m in args["messages"]:
+                    for c, topic in list(CLIENTS.items()):
+                        if topic == "realtime:" + m["topic"]:
+                            ws_send(c, {"topic": topic, "event": "broadcast", "ref": None,
+                                        "payload": {"event": m["event"], "payload": m["payload"], "type": "broadcast"}})
+                return self.answer(202, None)
             if name == "relay_post":
                 topic, body = args.get("p_topic", ""), args.get("p_body", "")
                 if not TOPIC.match(topic) or len(body) > 4096:
