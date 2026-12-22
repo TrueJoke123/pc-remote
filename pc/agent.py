@@ -44,7 +44,7 @@ import webbrowser
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # для запуска с ключом -I
 import live
 
-VERSION = "1.1"
+VERSION = "1.2"
 FROZEN = getattr(sys, "frozen", False)  # True, если это собранный MyPC.exe
 HERE = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
 RES = getattr(sys, "_MEIPASS", HERE)     # где лежат вложенные файлы (qrcode.js)
@@ -82,6 +82,7 @@ ALL_COMMANDS = {
     "restart":    ("Перезагрузить ПК (через задержку)", True),
     "cancel":     ("Отменить выключение/перезагрузку", False),
     "live":       ("Мышь и список открытых окон", False),
+    "camera":     ("Камера и микрофон (вкладка «Камера»)", False),
 }
 
 log = logging.getLogger("pc-remote")
@@ -121,7 +122,7 @@ def default_config():
         "secret": "",
         "shutdown_delay": 60,
         "allow": list(ALL_COMMANDS.keys()),
-        "allow_v": 2,
+        "allow_v": 3,
     }
 
 
@@ -131,10 +132,12 @@ def load_config():
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             saved = json.load(f)
         cfg.update(saved)
-        if "allow" in saved and saved.get("allow_v", 1) < 2:
-            # файл от версии 1.0: один раз добавляем новую команду, дальше список меняет только хозяин
-            cfg["allow"] = [c for c in saved["allow"] if c != "live"] + ["live"]
-            cfg["allow_v"] = 2
+        old = saved.get("allow_v", 1)
+        if "allow" in saved and old < 3:
+            # файл от прежней версии: один раз добавляем новые команды, дальше список меняет только хозяин
+            new = ["live", "camera"] if old < 2 else ["camera"]
+            cfg["allow"] = [c for c in saved["allow"] if c not in new] + new
+            cfg["allow_v"] = 3
             save_config(cfg)
     if not cfg.get("secret"):
         cfg["secret"] = new_secret()
@@ -411,6 +414,8 @@ def execute(cmd, cfg):
     if cmd == "live":
         sid = LIVE.open() if LIVE else None
         return (True, "Мышь подключена", {"sid": sid}) if sid else (False, "Быстрый канал не открылся", None)
+    if cmd == "camera":
+        return False, "Камера включается на вкладке «Камера»", None
     return False, "Неизвестная команда", None
 
 

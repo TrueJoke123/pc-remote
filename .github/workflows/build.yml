@@ -30,8 +30,8 @@ jobs:
       - name: Собрать MyPC.exe и MyPC-agent.exe
         shell: pwsh
         run: |
-          pyinstaller --onefile --console   --name MyPC       --icon pc/icon.ico --add-data "pc/qrcode.js;." pc/agent.py
-          pyinstaller --onefile --noconsole --name MyPC-agent --icon pc/icon.ico --add-data "pc/qrcode.js;." pc/agent.py
+          pyinstaller --onefile --console   --name MyPC       --icon pc/icon.ico --add-data "pc/qrcode.js;." --add-data "pc/camera.html;." pc/agent.py
+          pyinstaller --onefile --noconsole --name MyPC-agent --icon pc/icon.ico --add-data "pc/qrcode.js;." --add-data "pc/camera.html;." pc/agent.py
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item dist/MyPC.exe, dist/MyPC-agent.exe, "pc/Как пользоваться.txt" out/
           Compress-Archive -Path out/* -DestinationPath MyPC-windows.zip

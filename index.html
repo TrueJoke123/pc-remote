@@ -119,10 +119,24 @@
       <p id="apps-empty" class="muted">Здесь появятся открытые окна компьютера.</p>
     </div>
 
+    <div id="tab-camera" class="pane" hidden>
+      <div class="screen-box">
+        <video id="cam-video" playsinline autoplay hidden></video>
+        <img id="cam-image" alt="Снимок с камеры компьютера" hidden>
+        <p id="cam-text" class="muted">Камера и микрофон выключены.</p>
+      </div>
+      <div class="mouse-buttons">
+        <button id="btn-cam" aria-pressed="false">📷 Камера</button>
+        <button id="btn-mic" aria-pressed="false">🎙️ Микрофон</button>
+      </div>
+      <p class="muted">На компьютере в это время открыто окно «Идёт трансляция». Свернёте приложение — всё выключится.</p>
+    </div>
+
     <nav class="tabbar">
       <button data-tab="remote" class="sel">🎛️<span>Пульт</span></button>
       <button data-tab="mouse">🖱️<span>Мышь</span></button>
       <button data-tab="apps">🗂️<span>Приложения</span></button>
+      <button data-tab="camera">📷<span>Камера</span></button>
     </nav>
   </section>
 

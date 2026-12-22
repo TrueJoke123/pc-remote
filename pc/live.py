@@ -17,6 +17,7 @@ import json
 import logging
 import math
 import os
+import queue
 import secrets
 import socket
 import ssl
@@ -25,6 +26,7 @@ import threading
 import time
 import urllib.parse
 
+import camera
 import winctl
 
 log = logging.getLogger("pc-remote")
@@ -214,6 +216,9 @@ class Live:
         self.topic = "realtime:" + self.keys["topic"]
         self.dry = dry
         self.mouse = winctl.Mouse(dry)
+        self.outbox = queue.Queue()      # сообщения от окна камеры, отправляет их только поток канала
+        self.camera = camera.Camera(lambda sid, msg: self.outbox.put((sid, msg)), dry)
+        self.camera_allowed = "camera" in cfg.get("allow", [])
         self.lock = threading.Lock()
         self.sessions = {}               # номер сеанса -> {"q": последний номер, "t": когда слышали, "out": свой номер}
         self.joined = threading.Event()
@@ -247,9 +252,12 @@ class Live:
                     del self.sessions[sid]
             quiet = min((now - s["t"] for s in self.sessions.values()), default=1e9)
             alive = bool(self.sessions)
+            camera_lost = self.camera.owner not in self.sessions
             if not alive:
                 self.thread = None
                 self.joined.clear()
+        if camera_lost:
+            self.camera.stop()
         if quiet > HELD_IDLE:
             self.mouse.release_all()
         return alive
@@ -283,7 +291,11 @@ class Live:
                        "postgres_changes": [], "private": False}}}))
         beat = started = heard = time.monotonic()
         while self._alive():
-            text = ws.recv(0.5)
+            while not self.outbox.empty():
+                sid, answer = self.outbox.get()
+                if sid in self.sessions:
+                    self._reply(ws, sid, answer)
+            text = ws.recv(0.05 if self.camera.active() else 0.5)
             now = time.monotonic()
             if now - beat > HEARTBEAT:
                 self._push(ws, "phoenix", "heartbeat", {}, join=False)
@@ -329,9 +341,15 @@ class Live:
                 log.warning("Быстрый канал, событие пропущено: %s", e)
                 continue
             if answer:
-                s["out"] += 1
-                box = seal(self.keys, dict(answer, v=1, d="pc", sid=p["sid"], q=s["out"]))
-                self._push(ws, self.topic, "broadcast", {"type": "broadcast", "event": "c", "payload": box})
+                self._reply(ws, p["sid"], answer)
+
+    def _reply(self, ws, sid, answer):
+        s = self.sessions.get(sid)
+        if s is None:
+            return
+        s["out"] += 1
+        box = seal(self.keys, dict(answer, v=1, d="pc", sid=sid, q=s["out"]))
+        self._push(ws, self.topic, "broadcast", {"type": "broadcast", "event": "c", "payload": box})
 
     def _event(self, ev, sid):
         kind, args = ev[0], ev[1:]
@@ -353,8 +371,24 @@ class Live:
             ok, msg = winctl.window_action(args[0], args[1], self.dry)
             log.info("Окно, %s → %s (%s)", args[1], "ок" if ok else "нет", msg)
             return {"ok": ok, "msg": msg}
+        elif kind == "v":                     # камера, микрофон
+            if not (args[0] or args[1]):
+                self.camera.stop(sid)
+            elif not self.camera_allowed:
+                return {"cam": {"t": "err", "msg": "Камера запрещена в config.json"}}
+            else:
+                try:
+                    self.camera.start(sid, args[0], args[1], _num(args[2], 1e15))
+                except Exception as e:
+                    self.camera.stop(sid)
+                    return {"cam": {"t": "err", "msg": "Не удалось включить: %s" % e}}
+        elif kind == "va" and isinstance(args[1], str):
+            self.camera.tell(sid, {"t": "answer", "id": args[0], "sdp": args[1][:20000]})
+        elif kind == "vr":                    # прямая связь не прошла
+            self.camera.tell(sid, {"t": "relay", "id": args[0]})
         elif kind == "x":                     # телефон свернули или закрыли
             with self.lock:
                 self.sessions.pop(sid, None)
             self.mouse.release_all()
+            self.camera.stop(sid)
         return None

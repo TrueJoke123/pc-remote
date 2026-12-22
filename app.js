@@ -2,6 +2,7 @@
 import * as P from "./proto.js";
 import { Live } from "./live.js";
 import { initTouchpad } from "./touchpad.js";
+import { CameraView } from "./camera.js";
 
 const STORE = "pcr-v2";          // где хранится привязка (ключ зашифрован PIN-кодом)
 const FAILS = "pcr-fails";       // счётчик неверных PIN
@@ -417,19 +418,23 @@ function makeLive(secret) {
       line.hidden = tab === "remote" || !text;
       $("tab-mouse").classList.toggle("off", state !== "on");
       $("tab-apps").classList.toggle("off", state !== "on");
+      $("tab-camera").classList.toggle("off", state !== "on");
       if (state === "on") askWindows();
+      else camera.reset();
     },
     onMessage(p) {
       if (Array.isArray(p.w)) renderWindows(p.w);
+      if (p.cam) camera.receive(p.cam);
       if (typeof p.msg === "string") toast(p.msg, p.ok ? "ok" : "bad");
     },
   });
 }
 
 function selectTab(name) {
+  if (tab === "camera" && name !== tab && (camera.cam || camera.mic)) camera.set(false, false); // ушли с вкладки — выключить
   tab = name;
   for (const b of document.querySelectorAll("[data-tab]")) b.classList.toggle("sel", b.dataset.tab === name);
-  for (const t of ["remote", "mouse", "apps"]) $("tab-" + t).hidden = t !== name;
+  for (const t of ["remote", "mouse", "apps", "camera"]) $("tab-" + t).hidden = t !== name;
   $("live-line").hidden = name === "remote" || !$("live-line").textContent;
   if (name === "remote" || !live) return;
   live.start();
@@ -444,6 +449,21 @@ setInterval(askWindows, 5000);
 try { $("speed").value = localStorage.getItem(SPEED) || "1.6"; } catch {}
 $("speed").onchange = () => { try { localStorage.setItem(SPEED, $("speed").value); } catch {} };
 initTouchpad($("pad"), document.querySelectorAll("[data-mouse]"), push, () => Number($("speed").value));
+
+const camera = new CameraView({
+  video: $("cam-video"), image: $("cam-image"), send: push,
+  onText(text) {
+    const on = camera.cam || camera.mic;
+    $("cam-text").textContent = text || (on ? "" : "Камера и микрофон выключены.");
+    for (const [id, v] of [["btn-cam", camera.cam], ["btn-mic", camera.mic]]) {
+      $(id).classList.toggle("held", v);
+      $(id).setAttribute("aria-pressed", v);
+    }
+  },
+});
+const setCamera = (cam, mic) => camera.set(cam, mic) || toast("Компьютер ещё не подключён.", "bad");
+$("btn-cam").onclick = () => setCamera(!camera.cam, camera.mic);
+$("btn-mic").onclick = () => setCamera(camera.cam, !camera.mic);
 
 let shownWindows = "";
 function renderWindows(list) {

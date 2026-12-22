@@ -35,7 +35,7 @@ agent.stderr.on("data", (d) => (log += d));
 try {
   await until(() => log.includes("Подключено"));
   const saved = JSON.parse(readFileSync(cfgPath, "utf8"));
-  check("старый config.json: добавлена только команда live", saved.allow.join() === "ping,live" && saved.secret === secret);
+  check("старый config.json: добавлена только команда live", saved.allow.join() === "ping,live,camera" && saved.secret === secret);
 
   const keys = await P.deriveKeys(secret);
   const rpc = async (name, args) => (await fetch(`${SERVER}/rest/v1/rpc/${name}`, {
@@ -66,6 +66,11 @@ try {
   check("действие с окном выполнено", await until(() => got.some((m) => m.ok && m.msg.includes("focus: Google Chrome"))));
   live.push(["a", 999, "close"]);
   check("чужой номер окна → отказ", await until(() => got.some((m) => m.ok === false)));
+
+  live.push(["v", 1, 1, 77]);
+  check("камера: предложение связи пришло", await until(() => got.some((m) => m.cam?.t === "offer" && m.cam.id === 77)));
+  live.push(["v", 0, 0, 0]);
+  check("камера выключается", await until(() => log.includes("Трансляция остановлена")));
 
   await sleep(100);
   log = "";

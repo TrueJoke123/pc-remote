@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><title>Мой ПК: идёт трансляция</title>
+<style>
+body{margin:0;padding:16px;background:#7f1d1d;color:#fff;font:16px "Segoe UI",sans-serif;text-align:center}
+h1{font-size:20px;margin:0 0 8px} video{width:100%;max-height:170px;background:#000;border-radius:10px;transform:scaleX(-1)}
+button{margin-top:10px;padding:10px 18px;font:inherit;border:0;border-radius:10px;cursor:pointer}
+</style>
+<h1>🔴 Идёт трансляция на телефон</h1>
+<video id="v" autoplay muted playsinline></video>
+<div id="what">Включаю…</div>
+<button onclick="finish()">Остановить</button>
+<script>
+// Страница открывается агентом на этом же компьютере. Берёт камеру и микрофон и отдаёт их телефону.
+const $ = (id) => document.getElementById(id);
+const post = (m) => fetch("send", { method: "POST", body: JSON.stringify(m) }).catch(() => {});
+let pc = null, stream = null, relay = 0, want = {}, turn = 0;
+
+function drop() {
+  clearInterval(relay);
+  relay = 0;
+  if (pc) pc.close();
+  pc = null;
+}
+
+function finish() {
+  turn++;
+  drop();
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  document.body.innerHTML = "<h1>Трансляция остановлена</h1>";
+  post({ t: "bye" });
+}
+
+async function start(w) {
+  const my = ++turn;
+  drop();
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  want = w;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({
+      video: w.cam ? { width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 20 } } : false,
+      audio: !!w.mic });
+    if (my !== turn) return s.getTracks().forEach((t) => t.stop());
+    stream = s;
+  } catch (e) {
+    if (my === turn) post({ t: "err", msg: e.name === "NotReadableError" ? "Камера или микрофон заняты другой программой"
+      : e.name === "NotFoundError" ? "Камера или микрофон не найдены" : "Windows не разрешила камеру или микрофон" });
+    return;
+  }
+  $("v").srcObject = stream;
+  $("v").hidden = !w.cam;
+  $("what").textContent = [w.cam && "камера", w.mic && "микрофон"].filter(Boolean).join(" и ") + " включены с телефона";
+  const p = (pc = new RTCPeerConnection({ iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }] }));
+  stream.getTracks().forEach((t) => p.addTrack(t, stream));
+  await p.setLocalDescription(await p.createOffer());
+  await new Promise((ok) => { // ждём свои адреса, но не дольше 2 секунд
+    const done = () => p.iceGatheringState === "complete" && ok();
+    p.onicegatheringstatechange = done;
+    done();
+    setTimeout(ok, 2000);
+  });
+  if (my === turn) post({ t: "offer", id: w.id, sdp: p.localDescription.sdp });
+}
+
+// Прямая связь не прошла (бывает в мобильной сети): шлём снимки через сервер, 2 в секунду.
+function startRelay() {
+  if (relay || !stream || !want.cam) return;
+  const c = document.createElement("canvas"), v = $("v");
+  let sending = false;
+  relay = setInterval(async () => {
+    if (sending || !v.videoWidth) return;
+    sending = true;
+    c.width = 400;
+    c.height = Math.round(400 * v.videoHeight / v.videoWidth);
+    c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+    await post({ t: "jpg", id: want.id, d: c.toDataURL("image/jpeg", 0.5).split(",")[1] });
+    sending = false;
+  }, 500);
+}
+
+(async () => {
+  for (;;) {
+    let list;
+    try { list = await (await fetch("poll")).json(); } catch { return finish(); } // агента больше нет
+    for (const m of list) {
+      if (m.t === "start") start(m);
+      else if (m.id !== want.id) continue;
+      else if (m.t === "answer" && pc) pc.setRemoteDescription({ type: "answer", sdp: m.sdp }).catch(() => {});
+      else if (m.t === "relay") startRelay();
+    }
+  }
+})();
+</script>
+</html>
