@@ -27,6 +27,7 @@ import time
 import urllib.parse
 
 import camera
+import stats
 import winctl
 
 log = logging.getLogger("pc-remote")
@@ -208,7 +209,7 @@ def _num(v, limit):
 
 
 class Live:
-    def __init__(self, cfg, dry=False):
+    def __init__(self, cfg, dry=False, log_path=""):
         self.keys = derive_live_keys(cfg["secret"])
         base = cfg["server"].rstrip("/")
         self.url = "ws" + base[4:] + "/realtime/v1/websocket?" + urllib.parse.urlencode(
@@ -218,6 +219,7 @@ class Live:
         self.mouse = winctl.Mouse(dry)
         self.outbox = queue.Queue()      # сообщения от окна камеры, отправляет их только поток канала
         self.camera = camera.Camera(lambda sid, msg: self.outbox.put((sid, msg)), dry)
+        self.status = stats.Status(lambda sid, msg: self.outbox.put((sid, msg)), log_path)
         self.camera_allowed = "camera" in cfg.get("allow", [])
         self.lock = threading.Lock()
         self.sessions = {}               # номер сеанса -> {"q": последний номер, "t": когда слышали, "out": свой номер}
@@ -367,6 +369,8 @@ class Live:
             return {"k": 1}
         elif kind == "w":                     # список окон
             return {"w": winctl.list_windows(self.dry)}
+        elif kind == "i":                     # нагрузка и журналы
+            self.status.ask(sid, args[0])
         elif kind == "a":                     # действие с окном
             ok, msg = winctl.window_action(args[0], args[1], self.dry)
             log.info("Окно, %s → %s (%s)", args[1], "ок" if ok else "нет", msg)

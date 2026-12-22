@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as P from "../proto.js";
+import { verdict } from "../status.js";
 import { Live, deriveLiveKeys, seal } from "../live.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,6 +32,12 @@ const agent = spawn(PY, ["-I", join(root, "pc/agent.py")],
   { env: { ...process.env, PYTHONIOENCODING: "utf-8", PCR_CONFIG: cfgPath, PCR_DRY_RUN: "1" } });
 agent.stdout.on("data", (d) => (log += d));
 agent.stderr.on("data", (d) => (log += d));
+
+const load = (cpu, ram, gpu, free = 50) => ({ cpu, ram: [ram, 100], gpu: [{ n: "A", p: 0 }, { n: "B", p: gpu }], disk: [100 - free, 100, 5],
+  top: [{ n: "Счёт", c: 60, r: 5, g: 0 }, { n: "Игра", c: 9, r: 50, g: 90 }] });
+check("вывод: виновник назван верно", verdict(load(90, 50, 10)).text.includes("процессор: 90%. Больше всех грузит «Счёт»") &&
+  verdict(load(20, 50, 97)).text.includes("видеокарта: 97%. Больше всех грузит «Игра»") &&
+  verdict(load(20, 96, 10)).key === "r" && verdict(load(20, 50, 10)).level === "ok" && verdict(load(5, 5, 5, 4)).text.includes("мало места"));
 
 try {
   await until(() => log.includes("Подключено"));
@@ -67,6 +74,15 @@ try {
   live.push(["a", 999, "close"]);
   check("чужой номер окна → отказ", await until(() => got.some((m) => m.ok === false)));
 
+  live.push(["i", "load"]);
+  live.push(["i", "app"]);
+  live.push(["i", "pc"]);
+  live.push(["i", "../config.json"]);
+  const st = (t) => got.find((m) => m.st?.t === t)?.st;
+  check("нагрузка: процессор, память и программы", await until(() => st("load")) && st("load").d?.ram[1] > 0 &&
+    st("load").d.cpu >= 0 && st("load").d.cpu <= 100 && st("load").d.top.length > 0);
+  check("журнал приложения читается", await until(() => st("app")) && st("app").d?.some((r) => r[2].includes("Быстрый канал открыт")));
+  check("журнал ноутбука читается", await until(() => st("pc")) && Array.isArray(st("pc").d));
   live.push(["v", 1, 1, 77]);
   check("камера: предложение связи пришло", await until(() => got.some((m) => m.cam?.t === "offer" && m.cam.id === 77)));
   live.push(["v", 0, 0, 0]);

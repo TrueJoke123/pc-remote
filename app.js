@@ -3,6 +3,7 @@ import * as P from "./proto.js";
 import { Live } from "./live.js";
 import { initTouchpad } from "./touchpad.js";
 import { CameraView } from "./camera.js";
+import { StatusView } from "./status.js";
 
 const STORE = "pcr-v2";          // где хранится привязка (ключ зашифрован PIN-кодом)
 const FAILS = "pcr-fails";       // счётчик неверных PIN
@@ -419,12 +420,17 @@ function makeLive(secret) {
       $("tab-mouse").classList.toggle("off", state !== "on");
       $("tab-apps").classList.toggle("off", state !== "on");
       $("tab-camera").classList.toggle("off", state !== "on");
-      if (state === "on") askWindows();
-      else camera.reset();
+      $("tab-status").classList.toggle("off", state !== "on");
+      status.reset();
+      if (state === "on") {
+        askWindows();
+        status.ask();
+      } else camera.reset();
     },
     onMessage(p) {
       if (Array.isArray(p.w)) renderWindows(p.w);
       if (p.cam) camera.receive(p.cam);
+      if (p.st) status.receive(p.st);
       if (typeof p.msg === "string") toast(p.msg, p.ok ? "ok" : "bad");
     },
   });
@@ -434,11 +440,12 @@ function selectTab(name) {
   if (tab === "camera" && name !== tab && (camera.cam || camera.mic)) camera.set(false, false); // ушли с вкладки — выключить
   tab = name;
   for (const b of document.querySelectorAll("[data-tab]")) b.classList.toggle("sel", b.dataset.tab === name);
-  for (const t of ["remote", "mouse", "apps", "camera"]) $("tab-" + t).hidden = t !== name;
+  for (const t of ["remote", "mouse", "apps", "camera", "status"]) $("tab-" + t).hidden = t !== name;
   $("live-line").hidden = name === "remote" || !$("live-line").textContent;
   if (name === "remote" || !live) return;
   live.start();
   askWindows();
+  status.ask();
 }
 for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => selectTab(b.dataset.tab);
 
@@ -464,6 +471,8 @@ const camera = new CameraView({
 const setCamera = (cam, mic) => camera.set(cam, mic) || toast("Компьютер ещё не подключён.", "bad");
 $("btn-cam").onclick = () => setCamera(!camera.cam, camera.mic);
 $("btn-mic").onclick = () => setCamera(camera.cam, !camera.mic);
+
+const status = new StatusView({ root: $("tab-status"), send: push, isOpen: () => tab === "status" && !document.hidden });
 
 let shownWindows = "";
 function renderWindows(list) {

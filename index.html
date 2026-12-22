@@ -132,11 +132,33 @@
       <p class="muted">На компьютере в это время открыто окно «Идёт трансляция». Свернёте приложение — всё выключится.</p>
     </div>
 
+    <div id="tab-status" class="pane" hidden>
+      <div class="seg">
+        <button data-page="load" class="sel">Нагрузка</button>
+        <button data-page="pc">Ноутбук</button>
+        <button data-page="app">Приложение</button>
+      </div>
+      <p class="st-note muted">Загружаю…</p>
+      <div class="st-load" hidden>
+        <p class="st-verdict"></p>
+        <div class="st-meters"></div>
+        <h3>Что грузит больше всего</h3>
+        <div class="seg small">
+          <button data-sort="c">Процессор</button>
+          <button data-sort="r">Память</button>
+          <button data-sort="g">Видеокарта</button>
+        </div>
+        <div class="st-top"></div>
+      </div>
+      <div class="st-log" hidden></div>
+    </div>
+
     <nav class="tabbar">
       <button data-tab="remote" class="sel">🎛️<span>Пульт</span></button>
       <button data-tab="mouse">🖱️<span>Мышь</span></button>
-      <button data-tab="apps">🗂️<span>Приложения</span></button>
+      <button data-tab="apps">🗂️<span>Окна</span></button>
       <button data-tab="camera">📷<span>Камера</span></button>
+      <button data-tab="status">📊<span>Состояние</span></button>
     </nav>
   </section>
 

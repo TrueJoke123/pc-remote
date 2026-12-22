@@ -43,8 +43,9 @@ import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # для запуска с ключом -I
 import live
+import stats
 
-VERSION = "1.2"
+VERSION = "1.3"
 FROZEN = getattr(sys, "frozen", False)  # True, если это собранный MyPC.exe
 HERE = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
 RES = getattr(sys, "_MEIPASS", HERE)     # где лежат вложенные файлы (qrcode.js)
@@ -483,7 +484,8 @@ def handle(body, cfg, keys, guard):
 
 def listen(cfg, keys):
     global LIVE
-    LIVE = live.Live(cfg, DRY_RUN)
+    LIVE = live.Live(cfg, DRY_RUN, LOG_PATH)
+    stats.watch_lock()
     guard = Guard()
     after = None      # номер последнего прочитанного письма
     backoff = 2
