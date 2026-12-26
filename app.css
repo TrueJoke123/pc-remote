@@ -136,6 +136,21 @@ summary { color: var(--muted); padding: 10px 0; }
 .keys::-webkit-scrollbar { display: none; }
 .keys button { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 46px; min-height: 44px; padding: 0 12px; font-size: 14px; }
 .keys .i { font-size: 18px; }
+.pad-full { position: absolute; right: 8px; top: 8px; display: grid; place-items: center; width: 48px; height: 48px;
+  padding: 0; font-size: 22px; background: rgba(21, 28, 36, 0.85); border-color: var(--line2); color: var(--accent); }
+/* Экран компьютера во весь телефон; поворот и размеры ставит fullscreen.js */
+.full-rail { display: none; }
+#tab-mouse.full { position: fixed; left: 0; top: 0; z-index: 5; gap: 0; background: #000; transform-origin: 0 0;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+#tab-mouse.full.land { flex-direction: row; padding: 0 env(safe-area-inset-bottom) 0 env(safe-area-inset-top); }
+.full .pad { border: 0; border-radius: 0; background: #000; }
+.full .pad-tools, .full .mouse-buttons, .full .pad-full, .full:not(.kb) .type-row, .full:not(.kb) .keys { display: none; }
+.full .full-rail { display: flex; justify-content: center; gap: 10px; padding: 8px; flex: none; }
+.full.land .full-rail { flex-direction: column; }
+.full-rail button { display: grid; place-items: center; width: 50px; height: 50px; padding: 0; font-size: 22px; }
+#full-zoom { font-size: 15px; font-weight: 600; }
+.full.kb .type-row { padding: 8px 12px; }
+.full.kb .keys { margin: 0; padding: 0 12px 8px; }
 /* Открыта клавиатура телефона: оставляем экран и поле ввода */
 .typing .tabbar, .typing .mouse-buttons, .typing .pad-tools, .typing > header { display: none; }
 

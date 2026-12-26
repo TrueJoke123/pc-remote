@@ -4,6 +4,7 @@ import { Live } from "./live.js";
 import { initTouchpad } from "./touchpad.js";
 import { CameraView } from "./camera.js";
 import { ScreenView, initKeyboard } from "./screen.js";
+import { FullView } from "./fullscreen.js";
 import { StatusView } from "./status.js";
 import { forgetPush } from "./temps.js";
 import { describe } from "./pcstate.js";
@@ -261,6 +262,7 @@ function lockApp() {
   pcState = null;
   offline = 0;
   closeLive();
+  full.close();
   const st = loadStore();
   if (!st) return show("welcome");
   $("unlock-title").textContent = st.name;
@@ -516,6 +518,7 @@ function makeLive(secret) {
 function selectTab(name) {
   if (tab === "camera" && name !== tab && (camera.cam || camera.mic)) camera.set(false, false); // ушли с вкладки — выключить
   if (tab === "mouse" && name !== tab && screen.cam) screen.set(false);
+  full.close();
   tab = name;
   for (const b of document.querySelectorAll("[data-tab]")) b.classList.toggle("sel", b.dataset.tab === name);
   for (const t of ["remote", "mouse", "apps", "camera", "status"]) $("tab-" + t).hidden = t !== name;
@@ -533,7 +536,6 @@ setInterval(askWindows, 5000);
 
 try { $("speed").value = localStorage.getItem(SPEED) || "1.6"; } catch {}
 $("speed").onchange = () => { try { localStorage.setItem(SPEED, $("speed").value); } catch {} };
-initTouchpad($("pad"), document.querySelectorAll("[data-mouse]"), push, () => Number($("speed").value));
 
 const camera = new CameraView({
   video: $("cam-video"), image: $("cam-image"), send: push,
@@ -561,15 +563,32 @@ const screen = new ScreenView({
     $("btn-screen").classList.toggle("held", screen.cam);
     $("btn-screen").setAttribute("aria-pressed", screen.cam);
   },
-  onZoom: (z) => ($("btn-zoom").textContent = z + "×"),
+  onZoom(z) {
+    for (const id of ["btn-zoom", "full-zoom"]) $(id).textContent = String(Math.round(z * 10) / 10).replace(".", ",") + "×";
+  },
 });
+const full = new FullView({ box: $("tab-mouse"), pad: $("pad"), input: $("type-text"), openButton: $("btn-full"),
+  closeButton: $("full-close"), turnButton: $("full-turn"), typeButton: $("full-type") });
+$("btn-full").addEventListener("pointerdown", (e) => {
+  e.stopPropagation();                      // это кнопка, а не касание тачпада
+  if (!screen.cam) showScreen();
+});
+initTouchpad($("pad"), document.querySelectorAll("[data-mouse]"),
+  (ev) => (ev[0] === "m" && screen.touched(), push(ev)), () => Number($("speed").value), {
+    canZoom: () => screen.cam,
+    move: (dx, dy) => full.move(dx, dy),
+    point: (x, y) => full.point(x, y),
+    pinch: (...a) => screen.pinch(...a),
+    pinchEnd: () => screen.pinchEnd(),
+  });
 const screenWanted = () => { try { return localStorage.getItem(SCREEN) !== "off"; } catch { return true; } };
 $("btn-screen").onclick = () => {
   if (!screen.toggle()) return toast("Компьютер ещё не подключён.", "bad");
   try { localStorage.setItem(SCREEN, screen.cam ? "on" : "off"); } catch {}
 };
-$("btn-zoom").onclick = () => screen.nextZoom();
-$("pad").addEventListener("pointerdown", () => { if (!screen.cam && live?.state === "on" && screenWanted()) screen.set(true); });
+$("btn-zoom").onclick = $("full-zoom").onclick = () => screen.nextZoom();
+const showScreen = () => live?.state === "on" && screen.set(true);
+$("pad").addEventListener("pointerdown", () => { if (!screen.cam && screenWanted()) showScreen(); });
 
 initKeyboard({
   root: $("scr-main"), input: $("type-text"), sendButton: $("btn-type"),
